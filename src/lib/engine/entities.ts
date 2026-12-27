@@ -101,8 +101,8 @@ export class Entity {
     ctx.textBaseline = "top";
     ctx.fillText(this.label, x, y);
     if (this.description) {
-      ctx.font = "400 10px Outfit, sans-serif";
-      ctx.fillStyle = "rgba(184,174,208,0.6)";
+      ctx.font = "500 10.5px Outfit, sans-serif";
+      ctx.fillStyle = "rgba(203,194,230,0.85)";
       ctx.fillText(this.description, x, y + 16);
     }
   }

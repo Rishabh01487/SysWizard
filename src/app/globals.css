@@ -350,6 +350,43 @@ body {
   background: #0a0815;
 }
 
+/* Step-description text overlaid on the DARK animation stage.
+   Must stay light in BOTH themes (the stage is always dark). */
+.sw-stage-desc {
+  color: #e8e4f8;
+  line-height: 1.7;
+  font-size: 0.875rem;
+}
+.sw-stage-desc strong {
+  color: #f0abfc;
+  font-weight: 700;
+}
+.sw-stage-desc em {
+  color: #fcd34d;
+}
+.sw-stage-desc code {
+  font-family: var(--font-jetbrains), monospace;
+  background: rgba(168, 85, 247, 0.22);
+  color: #e9d5ff;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  font-size: 0.85em;
+}
+.sw-stage-desc ul,
+.sw-stage-desc ol {
+  margin: 0.4rem 0 0.6rem;
+  padding-left: 1.2rem;
+}
+.sw-stage-desc ul {
+  list-style: disc;
+}
+.sw-stage-desc ol {
+  list-style: decimal;
+}
+.sw-stage-desc li {
+  margin-bottom: 0.3rem;
+}
+
 /* Canvas wrapper */
 .sw-canvas-wrap {
   background: var(--sw-canvas-bg);

@@ -2452,14 +2452,22 @@ function buildPipeline(
   } else if (layout === "chain-vert") {
     /* Vertical chains that don't fit one column wrap into a serpentine
        of up to 3 columns (down, up, down…) so nodes never stack. */
-    const usableV = Math.max(120, H - TOP - BOT - 6);
+    const bandH = Math.max(140, H - TOP - BOT - 6);
     const slotH = 104; // tallest node (80) + label gap
-    const slotsPerCol = Math.max(1, Math.floor(usableV / slotH));
+    const slotsPerCol = Math.max(1, Math.floor(bandH / slotH));
     const cols = Math.min(3, Math.max(1, Math.ceil(nodeCount / slotsPerCol)));
     const perCol = Math.ceil(nodeCount / cols);
-    const colSpacing = Math.min(120, (usableV - 40) / Math.max(1, perCol - 1));
-    const yStart = TOP + 52;
-    const colGap = Math.min(W / (cols + 1), 200);
+    const colSpacing = Math.min(135, (bandH - 40) / Math.max(1, perCol - 1));
+    /* Centre each column vertically in the visible band so the diagram
+       doesn't cling to the top and leave a dead strip at the bottom. */
+    const colSpan = (perCol - 1) * colSpacing;
+    const yStart = TOP + 40 + Math.max(0, (bandH - colSpan - 110) / 2);
+    /* Spread columns across the full width so they fill the canvas
+       instead of huddling in the centre. */
+    const padX = Math.max(50, Math.min(90, W * 0.08));
+    const colGap = cols > 1
+      ? Math.min(400, Math.max(170, (W - padX * 2) / (cols - 1)))
+      : Math.min(300, Math.max(160, W / (cols + 0.6)));
     nodes.forEach((n, i) => {
       const col = Math.floor(i / perCol);
       const idx = i % perCol;
@@ -2597,12 +2605,14 @@ function buildPipeline(
     }
   } else if (layout === "compare") {
     /* Two sides, gently staggered so the pair fills the vertical band,
-       with a "VS" chip anchoring the middle of the comparison. */
+       with a "VS" chip anchoring the middle of the comparison.
+       The horizontal spread scales with the canvas so the pair fills
+       the width instead of huddling at the centre. */
     const left = nodes[0];
     const right = nodes[1] || nodes[0];
-    const offset = Math.min(200, W / 2 - 90);
+    const offset = Math.max(190, Math.min(W * 0.3, W / 2 - 110));
     const midY = (TOP + H - BOT) / 2;
-    const stagger = Math.min(46, (H - TOP - BOT) * 0.14);
+    const stagger = Math.min(92, (H - TOP - BOT) * 0.24);
     const leftE = place(left.icon, cx - offset, midY - stagger, left.label, left.role);
     const rightE = place(right.icon, cx + offset, midY + stagger, right.label, right.role);
     link(leftE, rightE, { bidirectional: true });
@@ -2611,6 +2621,27 @@ function buildPipeline(
       borderColor: "rgba(168,85,247,0.4)", padding: 8,
     });
     engine.addEntity(vs);
+
+    /* Feature chips under each side — a sparse 2-node diagram needs
+       visual mass, so split each side's role text into tag chips. */
+    const addChips = (x: number, y: number, role: string | undefined, tint: string) => {
+      const chips = (role || "")
+        .split(/[·|,]/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 4);
+      if (chips.length === 0) return;
+      const chipW = 74;
+      const startX = x - ((chips.length - 1) * (chipW + 8)) / 2;
+      chips.forEach((c, i) => {
+        engine.addEntity(new TextLabel(startX + i * (chipW + 8), y, c, {
+          fontSize: 10.5, color: tint, bg: "rgba(244,122,32,0.10)",
+          borderColor: "rgba(244,122,32,0.28)", padding: 6,
+        }));
+      });
+    };
+    addChips(cx - offset, midY - stagger + 78, left.role, "#fdba74");
+    addChips(cx + offset, midY + stagger + 78, right.role, "#fdba74");
   } else if (layout === "triangle") {
     const midY = (TOP + H - BOT) / 2;
     const radius = Math.min(140, W / 6, (H - TOP - BOT) / 3);
@@ -2703,12 +2734,16 @@ export function setupGenericAnimation(engine: AnimationEngine, topic: FlatTopic)
   const pipeline = PIPELINES[topic.id] || deriveDefaultPipeline(topic);
   const { nodes, connections } = buildPipeline(engine, pipeline, cx, cy);
 
-  /* Title label */
-  const titleLabel = new TextLabel(cx, 28, `${topic.icon} ${topic.title}`, {
-    fontSize: 15, color: "#f4f0ff", bg: "rgba(168,85,247,0.14)",
-    borderColor: "rgba(168,85,247,0.35)",
-  });
-  engine.addEntity(titleLabel);
+  /* Title label — hidden on narrow canvases (mobile) where the page
+     header already shows the topic name and it would collide with the
+     overlaid "Step N/M" chip. */
+  if (engine.width >= 500) {
+    const titleLabel = new TextLabel(cx, 28, `${topic.icon} ${topic.title}`, {
+      fontSize: 15, color: "#f4f0ff", bg: "rgba(168,85,247,0.14)",
+      borderColor: "rgba(168,85,247,0.35)",
+    });
+    engine.addEntity(titleLabel);
+  }
 
   /* Helper: highlight a subset of nodes by index range and activate path */
   const highlightPath = (startIdx: number, endIdx: number) => {

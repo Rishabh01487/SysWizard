@@ -88,7 +88,7 @@ export function TopicDetail({ topic, onBack, onProgressChange }: TopicDetailProp
     engineRef.current = engine;
     // Reserve the bottom band where the overlaid step description +
     // playback controls sit, so every layout keeps nodes above it.
-    engine.bottomInset = 252;
+    engine.bottomInset = 215;
     const detachResize = engine.attachResize();
 
     engine.onStepChange = (idx, step) => {
@@ -283,7 +283,7 @@ export function TopicDetail({ topic, onBack, onProgressChange }: TopicDetailProp
                       <div className="text-[11px] font-bold tracking-wide text-purple-300 uppercase mb-1">
                         {currentStep.title}
                       </div>
-                      <p className="text-sm leading-relaxed text-zinc-200 sw-prose whitespace-pre-line">
+                      <p className="sw-stage-desc whitespace-pre-line">
                         <span dangerouslySetInnerHTML={{ __html: currentStep.description }} />
                       </p>
                     </div>
@@ -293,20 +293,20 @@ export function TopicDetail({ topic, onBack, onProgressChange }: TopicDetailProp
 
               {/* Controls bar */}
               <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#140f26]/90 backdrop-blur-md px-3 py-2.5 shadow-[0_10px_40px_-12px_rgba(0,0,0,0.7)]">
-                <Button variant="outline" size="icon" onClick={goPrev} disabled={stepIdx === 0} title="Previous" className="h-8 w-8 border-white/15 bg-white/5 hover:bg-white/10">
+                <Button variant="outline" size="icon" onClick={goPrev} disabled={stepIdx === 0} title="Previous" className="h-8 w-8 text-white border-white/20 bg-white/10 hover:bg-white/20">
                   <SkipBack className="w-4 h-4" />
                 </Button>
                 <Button size="icon" onClick={togglePlay} className="text-white border-0 h-9 w-9"
                   style={{ background: "var(--grad-primary)" }} title={playing ? "Pause" : "Play"}>
                   {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                 </Button>
-                <Button variant="outline" size="icon" onClick={goNext} disabled={stepIdx >= totalSteps - 1} title="Next" className="h-8 w-8 border-white/15 bg-white/5 hover:bg-white/10">
+                <Button variant="outline" size="icon" onClick={goNext} disabled={stepIdx >= totalSteps - 1} title="Next" className="h-8 w-8 text-white border-white/20 bg-white/10 hover:bg-white/20">
                   <SkipForward className="w-4 h-4" />
                 </Button>
-                <Button variant="outline" size="icon" onClick={restart} title="Restart" className="h-8 w-8 border-white/15 bg-white/5 hover:bg-white/10">
+                <Button variant="outline" size="icon" onClick={restart} title="Restart" className="h-8 w-8 text-white border-white/20 bg-white/10 hover:bg-white/20">
                   <RotateCcw className="w-4 h-4" />
                 </Button>
-                <Button variant={recording ? "destructive" : "outline"} size="sm" onClick={toggleRecord} className="gap-1.5 h-8 border-white/15 bg-white/5 hover:bg-white/10">
+                <Button variant={recording ? "destructive" : "outline"} size="sm" onClick={toggleRecord} className="gap-1.5 h-8 text-white border-white/20 bg-white/10 hover:bg-white/20">
                   <Video className="w-4 h-4" /> {recording ? "Stop" : "Record"}
                 </Button>
                 <div className="flex items-center gap-2 ml-1">

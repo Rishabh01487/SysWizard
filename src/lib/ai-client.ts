@@ -213,19 +213,33 @@ async function customCompletion(
 
 /* ────────────────────────── Provider 3 · z-ai SDK ────────────────────────── */
 
+/** Hard timeout wrapper — a hung SDK call fails fast instead of blocking 60s. */
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms),
+    ),
+  ]);
+}
+
 async function zaiCompletion(
   opts: ChatCompletionOptions,
 ): Promise<ChatCompletionResponse> {
   const { default: ZAI } = await import("z-ai-web-dev-sdk");
   const zai = await ZAI.create();
 
-  const completion = await zai.chat.completions.create({
-    // z-ai expects the system prompt as the first assistant turn
-    messages: opts.messages.map((m) =>
-      m.role === "system" ? { role: "assistant" as const, content: m.content } : m,
-    ),
-    thinking: { type: opts.thinking?.type === "enabled" ? "enabled" : "disabled" },
-  });
+  const completion = await withTimeout(
+    zai.chat.completions.create({
+      // z-ai expects the system prompt as the first assistant turn
+      messages: opts.messages.map((m) =>
+        m.role === "system" ? { role: "assistant" as const, content: m.content } : m,
+      ),
+      thinking: { type: opts.thinking?.type === "enabled" ? "enabled" : "disabled" },
+    }),
+    45_000,
+    "z-ai completion",
+  );
 
   return completion as ChatCompletionResponse;
 }

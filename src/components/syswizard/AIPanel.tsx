@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Bot, Send, X, Loader2, Sparkles } from "lucide-react";
+import { Bot, Send, X, Loader2, Sparkles, RefreshCw } from "lucide-react";
 
 interface Message {
   role: "user" | "assistant";
@@ -35,6 +35,8 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [model, setModel] = useState("");
+  const [retryPrompt, setRetryPrompt] = useState<string | null>(null);
+  const [elapsed, setElapsed] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const seedSentRef = useRef("");
 
@@ -46,37 +48,71 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
     }
   }, [open, seed]);
 
+  // Elapsed-seconds counter while thinking (so it never looks frozen)
+  useEffect(() => {
+    if (!loading) { setElapsed(0); return; }
+    const t0 = Date.now();
+    const iv = setInterval(() => setElapsed(Math.floor((Date.now() - t0) / 1000)), 1000);
+    return () => clearInterval(iv);
+  }, [loading]);
+
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, loading]);
 
-  async function send(text: string) {
+  /** Single POST to /api/ai with a hard timeout. */
+  async function callApi(msgs: Message[], topic?: string): Promise<{ response: string; model?: string }> {
+    const res = await fetch("/api/ai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: msgs, topic }),
+      signal: AbortSignal.timeout(50_000),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    if (!data.response) throw new Error("Empty response");
+    return data;
+  }
+
+  async function send(text: string, isRetry = false) {
     const trimmed = text.trim();
     if (!trimmed || loading) return;
     setInput("");
-    const userMsg: Message = { role: "user", content: trimmed };
-    const next = [...messages, userMsg];
-    setMessages(next);
+    if (isRetry) {
+      // Drop the previous error bubble before retrying
+      setMessages((m) => m.filter((x) => x.role !== "assistant" || !x.content.startsWith("⚠️")));
+    } else {
+      setMessages((m) => [...m, { role: "user", content: trimmed }]);
+    }
+    setRetryPrompt(null);
     setLoading(true);
+
+    // Build the message list for the API (all messages + this prompt)
+    const history = isRetry
+      ? messages.filter((x) => x.role !== "assistant" || !x.content.startsWith("⚠️"))
+      : [...messages, { role: "user" as const, content: trimmed }];
+
     try {
-      const res = await fetch("/api/ai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: next, topic: currentTopic }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Request failed");
+      let data: { response: string; model?: string };
+      try {
+        data = await callApi(history, currentTopic);
+      } catch {
+        // One automatic retry — transient network hiccups shouldn't kill the chat
+        await new Promise((r) => setTimeout(r, 1200));
+        data = await callApi(history, currentTopic);
+      }
       if (data.model && typeof data.model === "string") setModel(data.model);
       setMessages((m) => [...m, { role: "assistant", content: data.response }]);
-    } catch (err) {
+    } catch {
+      setRetryPrompt(trimmed);
       setMessages((m) => [
         ...m,
         {
           role: "assistant",
           content:
-            "⚠️ I couldn't reach my brain right now. Please check your connection and try again.",
+            "⚠️ Rishi couldn't reach the AI service just now — the connection may have hiccupped. Tap **Retry** below, or ask again in a moment.",
         },
       ]);
     } finally {
@@ -126,8 +162,18 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
         {loading && (
           <div className="flex justify-start">
             <div className="bg-muted rounded-2xl rounded-bl-md px-4 py-3 flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="w-4 h-4 animate-spin" /> Thinking...
+              <Loader2 className="w-4 h-4 animate-spin" /> Thinking{elapsed > 3 ? `… ${elapsed}s` : "…"}
             </div>
+          </div>
+        )}
+        {!loading && retryPrompt && (
+          <div className="flex justify-center">
+            <button
+              onClick={() => send(retryPrompt, true)}
+              className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-full bg-primary/10 border border-primary/30 text-primary hover:bg-primary/20 transition-colors"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Retry last question
+            </button>
           </div>
         )}
       </div>

@@ -63,3 +63,7 @@ agent-ctx/
 db/*.db
 db/*.db-journal
 bun.lock
+
+# local working files
+tool-results/
+upload/
