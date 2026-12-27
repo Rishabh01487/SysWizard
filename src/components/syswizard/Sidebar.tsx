@@ -6,7 +6,7 @@ import { authService, progressService } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  Search, LogOut, Bot, Home, Gamepad2, Wand2, Check,
+  Search, LogOut, Bot, Home, Gamepad2, Wand2, Check, X,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -15,15 +15,17 @@ interface SidebarProps {
   activeView: "home" | "game" | "design";
   activeCategory: string;
   completed: string[];
+  mobileOpen: boolean;
   onSelectView: (view: "home" | "game" | "design") => void;
   onSelectCategory: (catId: string) => void;
   onSelectTopic: (topicId: string) => void;
   onOpenAI: () => void;
+  onMobileClose: () => void;
 }
 
 export function Sidebar({
-  user, completedCount, activeView, activeCategory, completed,
-  onSelectView, onSelectCategory, onSelectTopic, onOpenAI,
+  user, completedCount, activeView, activeCategory, completed, mobileOpen,
+  onSelectView, onSelectCategory, onSelectTopic, onOpenAI, onMobileClose,
 }: SidebarProps) {
   const [localSearch, setLocalSearch] = useState("");
   const pct = TOTAL_TOPICS > 0 ? Math.round((completedCount / TOTAL_TOPICS) * 100) : 0;
@@ -38,11 +40,25 @@ export function Sidebar({
   const allTopics = useMemo(() => getAllTopics(), []);
 
   return (
-    <aside className="w-[280px] shrink-0 h-screen sticky top-0 flex flex-col bg-sidebar border-r border-sidebar-border">
+    <>
+      {/* Mobile backdrop */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-[9997] bg-black/50 backdrop-blur-sm lg:hidden"
+          onClick={onMobileClose}
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        className={`fixed lg:sticky top-0 left-0 z-[9998] w-[280px] shrink-0 h-screen flex flex-col bg-sidebar border-r border-sidebar-border transition-transform duration-200 ease-in-out lg:translate-x-0 ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
       {/* Header / Logo */}
+      <div className="flex items-center gap-2.5 px-4 py-4 border-b border-sidebar-border">
       <button
-        onClick={() => { onSelectView("home"); onSelectCategory("all"); }}
-        className="flex items-center gap-2.5 px-4 py-4 border-b border-sidebar-border text-left hover:bg-sidebar-accent/50 transition-colors"
+        onClick={() => { onSelectView("home"); onSelectCategory("all"); onMobileClose(); }}
+        className="flex items-center gap-2.5 text-left hover:opacity-80 transition-opacity flex-1 min-w-0"
       >
         <div className="text-2xl">🧙‍♂️</div>
         <div>
@@ -54,6 +70,15 @@ export function Sidebar({
           </span>
         </div>
       </button>
+      <button
+        onClick={onMobileClose}
+        className="lg:hidden p-2 -mr-1 rounded-lg text-muted-foreground hover:bg-sidebar-accent transition-colors"
+        title="Close menu"
+        aria-label="Close menu"
+      >
+        <X className="w-5 h-5" />
+      </button>
+      </div>
 
       {/* Search */}
       <div className="px-3 py-3 border-b border-sidebar-border">
@@ -77,6 +102,7 @@ export function Sidebar({
                   onClick={() => {
                     onSelectTopic(t.id);
                     setLocalSearch("");
+                    onMobileClose();
                   }}
                   className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-accent/50 transition-colors text-sm"
                 >
@@ -97,7 +123,7 @@ export function Sidebar({
           <span className="text-[11px] font-bold tracking-wider text-muted-foreground px-2">✦ MAGIC TOOLS</span>
           <div className="mt-1.5 space-y-0.5">
             <button
-              onClick={() => { onSelectView("home"); onSelectCategory("all"); }}
+              onClick={() => { onSelectView("home"); onSelectCategory("all"); onMobileClose(); }}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm transition-all ${
                 activeView === "home" && activeCategory === "all"
                   ? "bg-primary/10 text-primary font-semibold"
@@ -108,7 +134,7 @@ export function Sidebar({
               <span className="ml-auto text-[10px] text-muted-foreground font-mono">{TOTAL_TOPICS}</span>
             </button>
             <button
-              onClick={() => onSelectView("design")}
+              onClick={() => { onSelectView("design"); onMobileClose(); }}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm transition-all ${
                 activeView === "design"
                   ? "bg-primary/10 text-primary font-semibold"
@@ -118,7 +144,7 @@ export function Sidebar({
               <Wand2 className="w-4 h-4" /> Design Generator
             </button>
             <button
-              onClick={() => onSelectView("game")}
+              onClick={() => { onSelectView("game"); onMobileClose(); }}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm transition-all ${
                 activeView === "game"
                   ? "bg-primary/10 text-primary font-semibold"
@@ -136,7 +162,7 @@ export function Sidebar({
           return (
             <div key={cat.id} className="mb-3">
               <button
-                onClick={() => { onSelectView("home"); onSelectCategory(cat.id); }}
+                onClick={() => { onSelectView("home"); onSelectCategory(cat.id); onMobileClose(); }}
                 className="w-full flex items-center gap-2 px-2 py-1.5 text-left hover:bg-sidebar-accent rounded-lg transition-colors group"
               >
                 <span className="text-sm">{cat.icon}</span>
@@ -155,7 +181,7 @@ export function Sidebar({
                   return (
                     <button
                       key={t.id}
-                      onClick={() => onSelectTopic(t.id)}
+                      onClick={() => { onSelectTopic(t.id); onMobileClose(); }}
                       className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[13px] text-sidebar-foreground hover:bg-sidebar-accent transition-colors text-left"
                     >
                       <span className="w-4 text-center shrink-0">
@@ -212,11 +238,12 @@ export function Sidebar({
           </Button>
         </div>
 
-        <Button onClick={onOpenAI} className="w-full h-9 text-sm font-semibold text-white border-0"
+        <Button onClick={() => { onOpenAI(); onMobileClose(); }} className="w-full h-9 text-sm font-semibold text-white border-0"
           style={{ background: "var(--grad-warm)" }}>
           <Bot className="w-4 h-4 mr-1.5" /> Ask Rishi
         </Button>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }

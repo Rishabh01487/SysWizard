@@ -5,6 +5,7 @@ import { authService } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ReportButtons } from "@/components/syswizard/ReportButtons";
 
 export function AuthScreen({ onAuthed }: { onAuthed: () => void }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
@@ -174,6 +175,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: () => void }) {
           <p className="text-center text-white/30 text-xs mt-8">
             85+ Topics · Interactive Lab · AI Mentor · v3.0
           </p>
+          <ReportButtons variant="compact" />
         </div>
       </div>
     </div>

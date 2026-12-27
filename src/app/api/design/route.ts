@@ -1,0 +1,225 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createChatCompletion, activeProvider } from "@/lib/ai-client";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+/**
+ * Design Generator API — turns any app idea into a structured architecture
+ * blueprint via the LLM (OpenRouter when configured, z-ai fallback).
+ *
+ * The model must answer with strict JSON matching the Blueprint schema below.
+ * The client falls back to static archetype blueprints if this route fails.
+ *
+ * Evolve mode: when the body also carries a valid `evolveFrom` blueprint, the
+ * prompt instead asks the model to evolve that architecture to `scaleStep`
+ * times its current scale (default ×10) — same JSON shape, evolved content.
+ */
+
+interface BlueprintComponent {
+  icon: string;
+  name: string;
+  desc: string;
+}
+
+interface Blueprint {
+  name: string;
+  tagline: string;
+  components: BlueprintComponent[];
+  flow: string[];
+  db: string;
+  cache: string;
+  queue: string;
+  cdn: boolean;
+  realtime: boolean;
+  geo: boolean;
+  capacity: string;
+  tradeoffs: string[];
+  bottleneck: string;
+}
+
+const DESIGN_SYSTEM_PROMPT = `You are a principal solutions architect who designs production-scale systems. You output ONLY valid JSON — no markdown fences, no commentary.
+
+Given an app idea, produce an architecture blueprint JSON with EXACTLY this shape:
+{
+  "name": "short system name, e.g. 'Real-Time Chat System'",
+  "tagline": "one-sentence summary of what the architecture achieves (max 90 chars)",
+  "components": [
+    { "icon": "single emoji", "name": "Component name (2-4 words)", "desc": "what it does (max 60 chars)" }
+  ],
+  "flow": ["request path step 1", "...", "..."],
+  "db": "database choice + why in <60 chars",
+  "cache": "cache choice + why in <60 chars",
+  "queue": "message queue/stream choice in <60 chars",
+  "cdn": true/false,
+  "realtime": true/false,
+  "geo": true/false,
+  "capacity": "back-of-envelope scale estimate, e.g. '~50M DAU · ~120k QPS read · 8k QPS write'",
+  "tradeoffs": ["trade-off or failure mode to watch", "...", "..."],
+  "bottleneck": "the single most likely bottleneck and the fix, one sentence"
+}
+
+Rules:
+- 6 to 8 components, ordered along the request path (client-side first, storage last).
+- 5 to 7 flow steps, each a concrete action ("<system> does X").
+- 2 to 4 trade-offs, each a real engineering tension (consistency vs latency, cost vs redundancy...).
+- Use realistic technology (PostgreSQL, Cassandra, Redis, Kafka, S3, CloudFront, Elasticsearch, WebSockets, S2/H3...).
+- Match scale to the idea: a todo app needs no Kafka fan-out; a global platform needs multi-region.
+- Icons must be a single emoji each.`;
+
+/* Extra system instructions appended to the base prompt for evolve requests. */
+const EVOLVE_SYSTEM_ADDENDUM = `
+
+EVOLUTION MODE: the user message contains the CURRENT architecture as JSON and a scale multiplier. The system has grown to that multiple of its traffic. Return the EVOLVED architecture in the EXACT same JSON shape and following the same rules (6 to 8 components, 5 to 7 flow steps, 2 to 4 trade-offs), but:
+- "name" must reflect the evolution and the multiplier (e.g. append "×10").
+- "tagline" must explain what changed at the new scale.
+- "capacity" must be recalculated at the multiplied scale.
+- Components must show what was ADDED or CHANGED vs the current design, e.g. "Sharded DB Cluster (was: single Postgres)".
+- "tradeoffs" and "bottleneck" must cover the new failure modes that only appear at this scale.`;
+
+/* ── Robust JSON extraction — models sometimes wrap JSON in prose or fences ── */
+function extractBlueprintJson(raw: string): string {
+  let jsonText = raw
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  if (!jsonText.startsWith("{")) {
+    const first = jsonText.indexOf("{");
+    const last = jsonText.lastIndexOf("}");
+    if (first !== -1 && last > first) {
+      jsonText = jsonText.slice(first, last + 1);
+    }
+  }
+  return jsonText;
+}
+
+/* ── Validate + clamp the shape so the UI can trust it (shared by both modes) ── */
+function sanitizeBlueprint(blueprint: Blueprint): Blueprint {
+  const emojiOf = (s: unknown, fallback: string): string => {
+    if (typeof s !== "string" || !s.trim()) return fallback;
+    const first = Array.from(s.trim())[0];
+    // crude emoji check — fall back when it's a plain ASCII char
+    const code = first ? first.codePointAt(0) ?? 0 : 0;
+    return code > 0x2000 ? s.trim().slice(0, 4) : fallback;
+  };
+  const str = (s: unknown, fallback: string, max = 120): string =>
+    typeof s === "string" && s.trim() ? s.trim().slice(0, max) : fallback;
+
+  const safeBlueprint: Blueprint = {
+    name: str(blueprint.name, "Custom System", 60),
+    tagline: str(blueprint.tagline, "AI-generated architecture blueprint", 120),
+    components: Array.isArray(blueprint.components)
+      ? blueprint.components
+          .filter((c) => c && typeof c.name === "string")
+          .slice(0, 8)
+          .map((c, i) => ({
+            icon: emojiOf(c.icon, ["🌐", "🖥️", "⚡", "🗄️", "📨", "📦", "🔧", "🛡️"][i % 8]),
+            name: str(c.name, `Component ${i + 1}`, 40),
+            desc: str(c.desc, "—", 80),
+          }))
+      : [],
+    flow: Array.isArray(blueprint.flow)
+      ? blueprint.flow.filter((f) => typeof f === "string" && f.trim()).slice(0, 7)
+      : [],
+    db: str(blueprint.db, "PostgreSQL", 80),
+    cache: str(blueprint.cache, "Redis", 80),
+    queue: str(blueprint.queue, "Kafka", 80),
+    cdn: Boolean(blueprint.cdn),
+    realtime: Boolean(blueprint.realtime),
+    geo: Boolean(blueprint.geo),
+    capacity: str(blueprint.capacity, "—", 120),
+    tradeoffs: Array.isArray(blueprint.tradeoffs)
+      ? blueprint.tradeoffs.filter((t) => typeof t === "string" && t.trim()).slice(0, 4)
+      : [],
+    bottleneck: str(blueprint.bottleneck, "—", 200),
+  };
+
+  if (safeBlueprint.components.length < 3 || safeBlueprint.flow.length < 3) {
+    throw new Error("Blueprint was too thin — try rephrasing your idea.");
+  }
+  return safeBlueprint;
+}
+
+/* Extract, parse and validate a model response into a trustworthy blueprint. */
+function parseBlueprint(raw: string): Blueprint {
+  let blueprint: Blueprint;
+  try {
+    blueprint = JSON.parse(extractBlueprintJson(raw)) as Blueprint;
+  } catch {
+    throw new Error("The architect's response wasn't valid JSON — try again.");
+  }
+  return sanitizeBlueprint(blueprint);
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as {
+      idea?: string;
+      evolveFrom?: Blueprint;
+      scaleStep?: number;
+    };
+    const idea = body.idea?.trim();
+
+    if (!idea || idea.length < 3) {
+      return NextResponse.json(
+        { error: "Describe your app idea first (at least a few words)." },
+        { status: 400 },
+      );
+    }
+    if (idea.length > 600) {
+      return NextResponse.json(
+        { error: "Keep the idea under 600 characters." },
+        { status: 400 },
+      );
+    }
+
+    /* Evolve mode: only when the client sends a usable current blueprint (≥3 named components) */
+    const rawEvolve = body.evolveFrom;
+    const evolveFrom: Blueprint | null =
+      rawEvolve &&
+      Array.isArray(rawEvolve.components) &&
+      rawEvolve.components.filter((c) => c && typeof c.name === "string").length >= 3
+        ? rawEvolve
+        : null;
+
+    /* Scale multiplier for evolve mode — clamped to a sane range (default ×10) */
+    const requestedScale = Number(body.scaleStep);
+    const scaleStep = Number.isFinite(requestedScale)
+      ? Math.min(1000, Math.max(2, Math.round(requestedScale)))
+      : 10;
+
+    const completion = await createChatCompletion({
+      messages: [
+        {
+          role: "system",
+          content: evolveFrom
+            ? `${DESIGN_SYSTEM_PROMPT}\n${EVOLVE_SYSTEM_ADDENDUM}`
+            : DESIGN_SYSTEM_PROMPT,
+        },
+        {
+          role: "user",
+          content: evolveFrom
+            ? `Evolve this app's architecture to ×${scaleStep} scale:\n\n"""${idea}"""\n\nCURRENT architecture blueprint (JSON):\n\n${JSON.stringify(evolveFrom)}\n\nTraffic and scale have grown ×${scaleStep} — that means roughly ×${scaleStep} QPS, ~×${scaleStep} storage, and new failure modes that only appear at this scale. Return the EVOLVED architecture as JSON in the EXACT same shape, following the same rules (6-8 components, 5-7 flow steps, 2-4 trade-offs).`
+            : `Design the architecture for this app idea:\n\n"""${idea}"""`,
+        },
+      ],
+      temperature: 0.4,
+      maxTokens: evolveFrom ? 2000 : 1600,
+    });
+
+    const raw = completion.choices[0]?.message?.content?.trim() || "";
+
+    /* Shared extraction + validation + clamping (generate and evolve modes) */
+    const safeBlueprint = parseBlueprint(raw);
+
+    return NextResponse.json({
+      blueprint: safeBlueprint,
+      provider: activeProvider(),
+      model: completion.model || "architect",
+    });
+  } catch (error) {
+    console.error("Design generation error:", error);
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    return NextResponse.json({ error: `Blueprint failed: ${msg}` }, { status: 500 });
+  }
+}

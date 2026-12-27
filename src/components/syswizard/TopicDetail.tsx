@@ -86,6 +86,9 @@ export function TopicDetail({ topic, onBack, onProgressChange }: TopicDetailProp
     if (!canvasRef.current) return;
     const engine = new AnimationEngine(canvasRef.current);
     engineRef.current = engine;
+    // Reserve the bottom band where the overlaid step description +
+    // playback controls sit, so every layout keeps nodes above it.
+    engine.bottomInset = 252;
     const detachResize = engine.attachResize();
 
     engine.onStepChange = (idx, step) => {
@@ -245,9 +248,11 @@ export function TopicDetail({ topic, onBack, onProgressChange }: TopicDetailProp
       </div>
 
       <div className="flex-1 overflow-y-auto sw-scroll">
-        <div className="px-6 lg:px-8 py-5 max-w-6xl mx-auto">
-          {/* Canvas area */}
-          <div className="sw-canvas-wrap h-[340px] sm:h-[400px] mb-3">
+        <div className="px-4 sm:px-6 lg:px-8 py-4 lg:py-5 max-w-6xl mx-auto">
+          {/* Canvas area — fills the first viewport like a presentation stage.
+              Step description + playback controls overlay the canvas bottom,
+              matching the reference design (immersive full-bleed animation). */}
+          <div className="sw-canvas-wrap relative h-[calc(100vh-124px)] min-h-[420px] mb-4">
             <canvas ref={canvasRef} className="block w-full h-full" />
             {currentStep && (
               <div className="absolute top-3 left-3 bg-black/60 backdrop-blur rounded-lg px-3 py-1.5 border border-purple-500/30">
@@ -262,55 +267,64 @@ export function TopicDetail({ topic, onBack, onProgressChange }: TopicDetailProp
                 <span className="w-2 h-2 rounded-full bg-white animate-pulse" /> REC
               </div>
             )}
-          </div>
 
-          {/* Step description */}
-          {currentStep && (
-            <div className="rounded-xl border border-purple-500/20 bg-purple-500/[0.04] p-4 mb-4">
-              <div className="flex items-center gap-2 mb-2">
-                <div className="w-1.5 h-5 rounded-full" style={{ background: "var(--grad-warm)" }} />
-                <span className="text-xs font-bold tracking-wide text-purple-600 dark:text-purple-300 uppercase">
-                  {currentStep.title}
-                </span>
+            {/* Overlaid bottom panel: step description + controls */}
+            <div className="absolute bottom-3 inset-x-3 sm:inset-x-4 space-y-2.5 pointer-events-none">
+              {currentStep && (
+                <div
+                  className="pointer-events-auto rounded-xl border border-purple-500/25 bg-[#140f26]/90 backdrop-blur-md px-4 py-3 shadow-[0_10px_40px_-12px_rgba(0,0,0,0.7)]"
+                  style={{ maxHeight: "min(30vh, 170px)", overflowY: "auto" }}
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-500/20 text-xs font-black text-orange-300 border border-orange-400/30">
+                      {stepIdx + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-bold tracking-wide text-purple-300 uppercase mb-1">
+                        {currentStep.title}
+                      </div>
+                      <p className="text-sm leading-relaxed text-zinc-200 sw-prose whitespace-pre-line">
+                        <span dangerouslySetInnerHTML={{ __html: currentStep.description }} />
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Controls bar */}
+              <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#140f26]/90 backdrop-blur-md px-3 py-2.5 shadow-[0_10px_40px_-12px_rgba(0,0,0,0.7)]">
+                <Button variant="outline" size="icon" onClick={goPrev} disabled={stepIdx === 0} title="Previous" className="h-8 w-8 border-white/15 bg-white/5 hover:bg-white/10">
+                  <SkipBack className="w-4 h-4" />
+                </Button>
+                <Button size="icon" onClick={togglePlay} className="text-white border-0 h-9 w-9"
+                  style={{ background: "var(--grad-primary)" }} title={playing ? "Pause" : "Play"}>
+                  {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                </Button>
+                <Button variant="outline" size="icon" onClick={goNext} disabled={stepIdx >= totalSteps - 1} title="Next" className="h-8 w-8 border-white/15 bg-white/5 hover:bg-white/10">
+                  <SkipForward className="w-4 h-4" />
+                </Button>
+                <Button variant="outline" size="icon" onClick={restart} title="Restart" className="h-8 w-8 border-white/15 bg-white/5 hover:bg-white/10">
+                  <RotateCcw className="w-4 h-4" />
+                </Button>
+                <Button variant={recording ? "destructive" : "outline"} size="sm" onClick={toggleRecord} className="gap-1.5 h-8 border-white/15 bg-white/5 hover:bg-white/10">
+                  <Video className="w-4 h-4" /> {recording ? "Stop" : "Record"}
+                </Button>
+                <div className="flex items-center gap-2 ml-1">
+                  <span className="text-xs text-zinc-400">Speed:</span>
+                  <input type="range" min={0.25} max={3} step={0.25} value={speed}
+                    onChange={(e) => changeSpeed(parseFloat(e.target.value))}
+                    className="w-20 accent-purple-500" />
+                  <span className="text-xs font-mono w-8 text-zinc-300">{speed}x</span>
+                </div>
+                <div className="flex items-center gap-1.5 ml-auto">
+                  {Array.from({ length: totalSteps }).map((_, i) => (
+                    <button key={i} onClick={() => engineRef.current?.goToStep(i)}
+                      className={`h-1.5 rounded-full transition-all ${
+                        i === stepIdx ? "w-6 bg-orange-400" : i < stepIdx ? "w-2 bg-emerald-400/70" : "w-2 bg-white/20 hover:bg-white/40"
+                      }`} title={`Step ${i + 1}`} />
+                  ))}
+                </div>
               </div>
-              <p className="text-sm leading-relaxed text-foreground/90 sw-prose whitespace-pre-line">
-                <span dangerouslySetInnerHTML={{ __html: currentStep.description }} />
-              </p>
-            </div>
-          )}
-
-          {/* Controls bar */}
-          <div className="flex flex-wrap items-center gap-2 mb-6 rounded-xl border border-border bg-card p-3">
-            <Button variant="outline" size="icon" onClick={goPrev} disabled={stepIdx === 0} title="Previous">
-              <SkipBack className="w-4 h-4" />
-            </Button>
-            <Button size="icon" onClick={togglePlay} className="text-white border-0"
-              style={{ background: "var(--grad-primary)" }} title={playing ? "Pause" : "Play"}>
-              {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            </Button>
-            <Button variant="outline" size="icon" onClick={goNext} disabled={stepIdx >= totalSteps - 1} title="Next">
-              <SkipForward className="w-4 h-4" />
-            </Button>
-            <Button variant="outline" size="icon" onClick={restart} title="Restart">
-              <RotateCcw className="w-4 h-4" />
-            </Button>
-            <Button variant={recording ? "destructive" : "outline"} size="sm" onClick={toggleRecord} className="gap-1.5">
-              <Video className="w-4 h-4" /> {recording ? "Stop" : "Record"}
-            </Button>
-            <div className="flex items-center gap-2 ml-2">
-              <span className="text-xs text-muted-foreground">Speed:</span>
-              <input type="range" min={0.25} max={3} step={0.25} value={speed}
-                onChange={(e) => changeSpeed(parseFloat(e.target.value))}
-                className="w-24 accent-purple-500" />
-              <span className="text-xs font-mono w-8">{speed}x</span>
-            </div>
-            <div className="flex items-center gap-1 ml-auto">
-              {Array.from({ length: totalSteps }).map((_, i) => (
-                <button key={i} onClick={() => engineRef.current?.goToStep(i)}
-                  className={`h-1.5 rounded-full transition-all ${
-                    i === stepIdx ? "w-5 bg-primary" : i < stepIdx ? "w-1.5 bg-primary/40" : "w-1.5 bg-muted-foreground/30"
-                  }`} title={`Step ${i + 1}`} />
-              ))}
             </div>
           </div>
 

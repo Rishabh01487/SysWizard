@@ -179,7 +179,7 @@ export class ServerNode extends Entity {
       ctx.fill();
     }
     ctx.restore();
-    this.drawLabel(ctx, x, y + h / 2 + 8, COLORS.muted);
+    this.drawLabel(ctx, x, y + h / 2 + 8, "#d9cdf5");
   }
 }
 
@@ -230,7 +230,7 @@ export class DatabaseNode extends Entity {
       ctx.fillText("PRIMARY", 0, -ch - 6);
     }
     ctx.restore();
-    this.drawLabel(ctx, x, y + h / 2 + 4, COLORS.muted);
+    this.drawLabel(ctx, x, y + h / 2 + 4, "#d9cdf5");
   }
 }
 
@@ -271,7 +271,7 @@ export class ClientNode extends Entity {
     ctx.lineTo(w * 0.7, h * 0.82);
     ctx.stroke();
     ctx.restore();
-    this.drawLabel(ctx, x, y + h / 2 + 4, COLORS.muted);
+    this.drawLabel(ctx, x, y + h / 2 + 4, "#d9cdf5");
   }
 }
 
@@ -318,7 +318,7 @@ export class LoadBalancerNode extends Entity {
     ctx.lineTo(3, 5);
     ctx.stroke();
     ctx.restore();
-    this.drawLabel(ctx, x, y + size / 2 + 8, COLORS.muted);
+    this.drawLabel(ctx, x, y + size / 2 + 8, "#d9cdf5");
   }
 }
 
@@ -371,7 +371,7 @@ export class CacheNode extends Entity {
     ctx.textBaseline = "middle";
     ctx.fillText("⚡", w / 2, h / 2);
     ctx.restore();
-    this.drawLabel(ctx, x, y + h / 2 + 6, COLORS.muted);
+    this.drawLabel(ctx, x, y + h / 2 + 6, "#d9cdf5");
   }
 }
 
@@ -421,7 +421,7 @@ export class QueueNode extends Entity {
     ctx.lineTo(arrowX + 2, h / 2 + 4);
     ctx.stroke();
     ctx.restore();
-    this.drawLabel(ctx, x, y + h / 2 + 8, COLORS.muted);
+    this.drawLabel(ctx, x, y + h / 2 + 8, "#d9cdf5");
   }
 }
 
@@ -462,7 +462,7 @@ export class GatewayNode extends Entity {
     ctx.textBaseline = "middle";
     ctx.fillText("🛡️", w / 2, h / 2);
     ctx.restore();
-    this.drawLabel(ctx, x, y + h / 2 + 6, COLORS.muted);
+    this.drawLabel(ctx, x, y + h / 2 + 6, "#d9cdf5");
   }
 }
 
@@ -561,13 +561,28 @@ export class ArrowConnection {
     ctx.fill();
     ctx.setLineDash([]);
     if (this.label) {
-      const mx = (fx + tx) / 2;
-      const my = (fy + ty) / 2;
-      ctx.font = "500 10px Outfit, sans-serif";
-      ctx.fillStyle = COLORS.muted;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "bottom";
-      ctx.fillText(this.label, mx, my - 6);
+      /* Only draw the label when it can clear both endpoints' label
+         zones. Node labels render up to ~76px BELOW a node's center,
+         so near-vertical links need to be much longer (len/2 ≥ ~82)
+         before the midpoint escapes that band. Horizontal links only
+         need to clear the node's half-width plus the text width. */
+      const dx = tx - fx;
+      const dy = ty - fy;
+      const len = Math.hypot(dx, dy);
+      const isVertical = Math.abs(dy) > Math.abs(dx);
+      const minLen = isVertical ? 168 : 135;
+      if (len > minLen) {
+        const mx = (fx + tx) / 2;
+        const my = (fy + ty) / 2;
+        const px = -dy / len; // perpendicular unit vector
+        const py = dx / len;
+        const off = 11;
+        ctx.font = "500 10px Outfit, sans-serif";
+        ctx.fillStyle = COLORS.muted;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(this.label, mx + px * off, my + py * off);
+      }
     }
     ctx.restore();
   }
@@ -613,6 +628,24 @@ export class DataPacket {
     }
   }
 
+  /** Convert a hex color like "#22d3ee" to "rgba(r,g,b,a)" — the old
+   *  string replace only worked for rgb() strings, so trails rendered
+   *  as opaque dots instead of fading. */
+  private trailStyle(alpha: number): string {
+    const c = this.color;
+    if (c[0] === "#" && (c.length === 7 || c.length === 4)) {
+      const full =
+        c.length === 4
+          ? `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`
+          : c;
+      const r = parseInt(full.slice(1, 3), 16);
+      const g = parseInt(full.slice(3, 5), 16);
+      const b = parseInt(full.slice(5, 7), 16);
+      return `rgba(${r},${g},${b},${alpha})`;
+    }
+    return c;
+  }
+
   render(ctx: CanvasRenderingContext2D) {
     if (this.dead) return;
     const x = this.from.x + (this.to.x - this.from.x) * this.progress;
@@ -620,7 +653,7 @@ export class DataPacket {
     this.trail.forEach((t) => {
       ctx.beginPath();
       ctx.arc(t.x, t.y, this.radius * 0.5, 0, Math.PI * 2);
-      ctx.fillStyle = this.color.replace(")", `,${t.alpha * 0.3})`).replace("rgb", "rgba");
+      ctx.fillStyle = this.trailStyle(t.alpha * 0.35);
       ctx.fill();
     });
     const grad = ctx.createRadialGradient(x, y, 0, x, y, this.radius * 3);

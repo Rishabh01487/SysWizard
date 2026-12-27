@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createChatCompletion } from "@/lib/ai-client";
+import { createChatCompletion, activeProvider } from "@/lib/ai-client";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
 
     /* Keep the last 16 messages so Rishi has solid multi-turn context */
     const allMessages = [
-      { role: "assistant" as const, content: systemContent },
+      { role: "system" as const, content: systemContent },
       ...messages.slice(-16),
     ];
 
@@ -111,6 +111,7 @@ export async function POST(req: NextRequest) {
       response,
       model: completion.model || "tutor",
       thinking: wantThinking,
+      provider: activeProvider(),
     });
   } catch (error) {
     console.error("AI chat error:", error);

@@ -3,14 +3,24 @@
 /**
  * GameArena — SysWizard gamified learning hub.
  *
- * Three self-contained mini-games (all state in React, no external libs):
+ * Six self-contained mini-games (all state in React, no external libs):
  *  1. Arrange the Flow      — click steps into the correct architecture order (+25 XP)
  *  2. Architect's Challenge — 8 timed (30s) system-design MCQs (+10 XP per correct)
  *  3. Debug the System      — identify the failing component from live metrics/logs (+15 XP)
+ *  4. Tech Match            — memory game pairing technologies with their roles (+5 XP/pair)
+ *  5. Rapid Fire            — 75-second true/false fact sprint (+4 XP per rapid answer)
+ *  6. Scale the Stack       — pick the right tech for a scaling requirement (+8 XP per pick)
+ *
+ * Meta systems:
+ *  - XP levels with wizard ranks (level-up banner on promotion)
+ *  - Unlockable achievements with toast notifications
+ *  - Per-game best scores, daily play streaks
  *
  * Persistence (localStorage):
  *  - syswizard_game_xp     → { total, streak, lastPlay }
  *  - syswizard_game_scores → { [gameId]: bestScore }
+ *  - syswizard_game_achv   → string[] unlocked achievement ids
+ *  - syswizard_game_played → string[] game ids ever played
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -34,6 +44,7 @@ import {
   MemoryStick,
   Play,
   Puzzle,
+  Rocket,
   RotateCcw,
   Server,
   Shuffle,
@@ -43,6 +54,7 @@ import {
   Timer,
   Trophy,
   Undo2,
+  Wrench,
   XCircle,
   Zap,
 } from "lucide-react";
@@ -50,7 +62,7 @@ import type { LucideIcon } from "lucide-react";
 
 /* ══════════════════════════════ Types & storage ══════════════════════════════ */
 
-type GameId = "flow" | "architect" | "debug";
+type GameId = "flow" | "architect" | "debug" | "match" | "blitz" | "stack";
 
 interface XpState {
   total: number;
@@ -60,6 +72,8 @@ interface XpState {
 
 const XP_KEY = "syswizard_game_xp";
 const SCORES_KEY = "syswizard_game_scores";
+const ACHV_KEY = "syswizard_game_achv";
+const PLAYED_KEY = "syswizard_game_played";
 const DAY_MS = 86_400_000;
 
 const EMPTY_XP: XpState = { total: 0, streak: 0, lastPlay: null };
@@ -124,6 +138,97 @@ function persistScores(scores: Record<string, number>) {
   }
 }
 
+/* ══════════════════════════════ Levels & achievements ══════════════════════════════ */
+
+interface Level {
+  min: number;
+  title: string;
+  emoji: string;
+}
+
+const LEVELS: Level[] = [
+  { min: 0, title: "Novice Coder", emoji: "🐣" },
+  { min: 50, title: "Script Runner", emoji: "⚡" },
+  { min: 150, title: "Systems Apprentice", emoji: "🔧" },
+  { min: 300, title: "Infra Journeyman", emoji: "🏗️" },
+  { min: 600, title: "Scale Architect", emoji: "📐" },
+  { min: 1000, title: "Principal Designer", emoji: "🧠" },
+  { min: 1800, title: "Staff Wizard", emoji: "🧙‍♂️" },
+  { min: 3000, title: "Grandmaster of Scale", emoji: "👑" },
+];
+
+function levelIndexOf(total: number): number {
+  let idx = 0;
+  for (let i = 0; i < LEVELS.length; i++) {
+    if (total >= LEVELS[i].min) idx = i;
+  }
+  return idx;
+}
+
+interface AchievementDef {
+  id: string;
+  emoji: string;
+  title: string;
+  desc: string;
+  color: string;
+}
+
+const ACHIEVEMENTS: AchievementDef[] = [
+  { id: "first-blood", emoji: "🩸", title: "First Blood", desc: "Earn your first XP", color: "#f47a20" },
+  { id: "flow-master", emoji: "🧩", title: "Flow Architect", desc: "Solve 3 flows in one session", color: "#a855f7" },
+  { id: "quiz-perfect", emoji: "⚡", title: "Perfect Round", desc: "Score 8/8 in Architect's Challenge", color: "#f47a20" },
+  { id: "debug-perfect", emoji: "🐛", title: "Bug Hunter", desc: "Solve 5/5 cases in a debug round", color: "#f87171" },
+  { id: "sharp-mind", emoji: "🃏", title: "Sharp Mind", desc: "Finish Tech Match under 90 seconds", color: "#38bdf8" },
+  { id: "blitz-perfect", emoji: "🚀", title: "Speed Demon", desc: "Answer 15+ correctly in Rapid Fire", color: "#34d399" },
+  { id: "stack-perfect", emoji: "🛠️", title: "Stack Builder", desc: "Score 5/5 in Scale the Stack", color: "#fbbf24" },
+  { id: "on-fire", emoji: "🔥", title: "On Fire", desc: "Play 3 days in a row", color: "#fb923c" },
+  { id: "xp-250", emoji: "💎", title: "XP Collector", desc: "Reach 250 total XP", color: "#34d399" },
+  { id: "xp-1000", emoji: "👑", title: "Grandmaster", desc: "Reach 1000 total XP", color: "#fbbf24" },
+  { id: "polymath", emoji: "🎮", title: "Polymath", desc: "Play all six games", color: "#c084fc" },
+];
+
+function loadAchv(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(ACHV_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((x): x is string => typeof x === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+function persistAchv(set: Set<string>) {
+  try {
+    localStorage.setItem(ACHV_KEY, JSON.stringify([...set]));
+  } catch {
+    /* ignore */
+  }
+}
+
+function loadPlayed(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(PLAYED_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((x): x is string => typeof x === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+function persistPlayed(set: Set<string>) {
+  try {
+    localStorage.setItem(PLAYED_KEY, JSON.stringify([...set]));
+  } catch {
+    /* ignore */
+  }
+}
+
 /* ══════════════════════════════ Generic helpers ══════════════════════════════ */
 
 /** Fisher–Yates shuffle using Math.random (no seed library needed). */
@@ -155,7 +260,19 @@ interface GameViewProps {
   onSaveScore: (score: number) => void;
   onExit: () => void;
   highScore: number;
+  /** Fire game events so the hub can evaluate achievements. */
+  onTrack: (event: GameTrackEvent, value?: number) => void;
 }
+
+type GameTrackEvent =
+  | "flow-solved"   // value = flows solved this session
+  | "quiz-correct"  // value = current score
+  | "quiz-round"    // value = final score (at round end)
+  | "debug-solved"  // value = current score
+  | "debug-round"   // value = final score (at round end)
+  | "match-round"   // value = completion seconds
+  | "blitz-round"   // value = final correct count (at round end)
+  | "stack-round";  // value = final score (at round end)
 
 function StatChip({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   return (
@@ -195,20 +312,22 @@ function GameShell({
 }) {
   return (
     <div className="sw-fade-up">
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onExit}
-          className="border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white"
-        >
-          <ArrowLeft className="size-4" />
-          Arena
-        </Button>
-        <h2 className="text-lg font-black text-white sm:text-xl">
-          {emoji} <span style={{ color }}>{title}</span>
-        </h2>
-        <div className="ml-auto flex flex-wrap items-center gap-2">{stats}</div>
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onExit}
+            className="shrink-0 border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white"
+          >
+            <ArrowLeft className="size-4" />
+            Arena
+          </Button>
+          <h2 className="min-w-0 text-lg font-black text-white sm:text-xl">
+            {emoji} <span style={{ color }}>{title}</span>
+          </h2>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">{stats}</div>
       </div>
       {children}
     </div>
@@ -364,7 +483,7 @@ const FLOW_SCENARIOS: FlowScenario[] = [
 const FLOW_COLOR = "#a855f7";
 const FLOW_XP = 25;
 
-function FlowGame({ onAwardXp, onSaveScore, onExit, highScore }: GameViewProps) {
+function FlowGame({ onAwardXp, onSaveScore, onExit, highScore, onTrack }: GameViewProps) {
   const [scenario, setScenario] = useState<FlowScenario | null>(null);
   const [pool, setPool] = useState<string[]>([]);
   const [placed, setPlaced] = useState<string[]>([]);
@@ -423,6 +542,7 @@ function FlowGame({ onAwardXp, onSaveScore, onExit, highScore }: GameViewProps) 
         const nextSession = sessionSolved + 1;
         setSessionSolved(nextSession);
         onSaveScore(nextSession);
+        onTrack("flow-solved", nextSession);
       } else {
         setWrongSlots(wrong);
       }
@@ -772,7 +892,7 @@ const Q_COUNT = 8;
 const Q_SECONDS = 30;
 const ARCHITECT_XP = 10;
 
-function ArchitectGame({ onAwardXp, onSaveScore, onExit, highScore }: GameViewProps) {
+function ArchitectGame({ onAwardXp, onSaveScore, onExit, highScore, onTrack }: GameViewProps) {
   const [phase, setPhase] = useState<"idle" | "playing" | "done">("idle");
   const [questions, setQuestions] = useState<ChallengeQ[]>([]);
   const [qIndex, setQIndex] = useState(0);
@@ -831,12 +951,14 @@ function ArchitectGame({ onAwardXp, onSaveScore, onExit, highScore }: GameViewPr
     setSelected(i);
     const q = questions[qIndex];
     if (i === q.correct) {
-      setScore(score + 1);
+      const nextScore = score + 1;
+      setScore(nextScore);
       const nextStreak = streak + 1;
       setStreak(nextStreak);
       setBestStreak(Math.max(bestStreak, nextStreak));
       setXpEarned((x) => x + ARCHITECT_XP);
       onAwardXp(ARCHITECT_XP);
+      onTrack("quiz-correct", nextScore);
     } else {
       setStreak(0);
     }
@@ -846,6 +968,7 @@ function ArchitectGame({ onAwardXp, onSaveScore, onExit, highScore }: GameViewPr
     if (qIndex + 1 >= questions.length) {
       setNewBest(score > highScore);
       onSaveScore(score);
+      onTrack("quiz-round", score);
       setPhase("done");
     } else {
       setQIndex(qIndex + 1);
@@ -1309,7 +1432,7 @@ function MetricTile({
   );
 }
 
-function DebugGame({ onAwardXp, onSaveScore, onExit, highScore }: GameViewProps) {
+function DebugGame({ onAwardXp, onSaveScore, onExit, highScore, onTrack }: GameViewProps) {
   const [phase, setPhase] = useState<"idle" | "playing" | "reveal" | "done">("idle");
   const [round, setRound] = useState<DebugScenario[]>([]);
   const [sIndex, setSIndex] = useState(0);
@@ -1393,9 +1516,11 @@ function DebugGame({ onAwardXp, onSaveScore, onExit, highScore }: GameViewProps)
     setPhase("reveal");
     const sc = round[sIndex];
     if (sc && sc.components[i] === sc.answer) {
-      setScore(score + 1);
+      const nextScore = score + 1;
+      setScore(nextScore);
       setXpEarned((x) => x + DEBUG_XP);
       onAwardXp(DEBUG_XP);
+      onTrack("debug-solved", nextScore);
     }
   };
 
@@ -1403,6 +1528,7 @@ function DebugGame({ onAwardXp, onSaveScore, onExit, highScore }: GameViewProps)
     if (sIndex + 1 >= round.length) {
       setNewBest(score > highScore);
       onSaveScore(score);
+      onTrack("debug-round", score);
       setPhase("done");
     } else {
       const nxt = round[sIndex + 1];
@@ -1658,6 +1784,1175 @@ function DebugGame({ onAwardXp, onSaveScore, onExit, highScore }: GameViewProps)
   );
 }
 
+/* ══════════════════════════════ Game 4 · Tech Match ══════════════════════════════ */
+
+interface MatchPair {
+  term: string;
+  emoji: string;
+  desc: string;
+}
+
+const MATCH_PAIRS: MatchPair[] = [
+  { term: "Redis", emoji: "⚡", desc: "In-memory store for hot reads" },
+  { term: "Kafka", emoji: "📨", desc: "Durable distributed event log" },
+  { term: "Load Balancer", emoji: "⚖️", desc: "Spreads traffic across servers" },
+  { term: "CDN", emoji: "🌍", desc: "Serves content from edge PoPs" },
+  { term: "PostgreSQL", emoji: "🗄️", desc: "ACID relational database" },
+  { term: "Kubernetes", emoji: "☸️", desc: "Orchestrates containers at scale" },
+  { term: "Elasticsearch", emoji: "🔍", desc: "Inverted-index full-text search" },
+  { term: "Nginx", emoji: "🔌", desc: "Reverse proxy + static server" },
+  { term: "S3", emoji: "📦", desc: "Durable object storage" },
+  { term: "WebSocket", emoji: "📡", desc: "Persistent bidirectional channel" },
+  { term: "API Gateway", emoji: "🛡️", desc: "Single entry: auth + routing" },
+  { term: "Cassandra", emoji: "🗺️", desc: "Wide-column store for writes" },
+];
+
+interface MatchCard {
+  key: string;
+  pairIdx: number;
+  kind: "term" | "desc";
+  pair: MatchPair;
+}
+
+const MATCH_COLOR = "#38bdf8";
+const PAIR_COUNT = 8;
+const MATCH_XP = 5;
+
+function MatchGame({ onAwardXp, onSaveScore, onExit, highScore, onTrack }: GameViewProps) {
+  const [phase, setPhase] = useState<"idle" | "playing" | "done">("idle");
+  const [cards, setCards] = useState<MatchCard[]>([]);
+  const [flipped, setFlipped] = useState<number[]>([]);
+  const [matched, setMatched] = useState<Set<number>>(new Set());
+  const [wrongPair, setWrongPair] = useState<number[] | null>(null);
+  const [moves, setMoves] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  const [xpEarned, setXpEarned] = useState(0);
+  const [newBest, setNewBest] = useState(false);
+  const [locked, setLocked] = useState(false); // render-facing mirror of lockRef
+  const lockRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const wrongTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const stopTimers = () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    if (wrongTimerRef.current) clearTimeout(wrongTimerRef.current);
+    timerRef.current = null;
+    wrongTimerRef.current = null;
+  };
+
+  useEffect(() => stopTimers, []);
+
+  const start = () => {
+    stopTimers();
+    const picked = shuffleArray(MATCH_PAIRS).slice(0, PAIR_COUNT);
+    const deck: MatchCard[] = [];
+    picked.forEach((pair, pairIdx) => {
+      deck.push({ key: `t-${pairIdx}`, pairIdx, kind: "term", pair });
+      deck.push({ key: `d-${pairIdx}`, pairIdx, kind: "desc", pair });
+    });
+    setCards(shuffleArray(deck));
+    setFlipped([]);
+    setMatched(new Set());
+    setWrongPair(null);
+    setMoves(0);
+    setElapsed(0);
+    setXpEarned(0);
+    setNewBest(false);
+    lockRef.current = false;
+    setLocked(false);
+    setPhase("playing");
+    timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000);
+  };
+
+  const flip = (i: number) => {
+    if (phase !== "playing" || lockRef.current) return;
+    if (matched.has(i) || flipped.includes(i) || flipped.length >= 2) return;
+    const nextFlipped = [...flipped, i];
+    setFlipped(nextFlipped);
+
+    if (nextFlipped.length === 2) {
+      setMoves((m) => m + 1);
+      const [a, b] = nextFlipped;
+      const cardA = cards[a];
+      const cardB = cards[b];
+      const isMatch = cardA.pairIdx === cardB.pairIdx && cardA.kind !== cardB.kind;
+
+      if (isMatch) {
+        const nextMatched = new Set(matched);
+        nextMatched.add(a);
+        nextMatched.add(b);
+        setMatched(nextMatched);
+        setFlipped([]);
+        setXpEarned((x) => x + MATCH_XP);
+        onAwardXp(MATCH_XP);
+
+        if (nextMatched.size === cards.length) {
+          // Round complete — stop timer, save score (fastest time, lower is better)
+          if (timerRef.current) clearInterval(timerRef.current);
+          timerRef.current = null;
+          setNewBest(highScore === 0 || elapsed < highScore);
+          onSaveScore(elapsed);
+          onTrack("match-round", elapsed);
+          setPhase("done");
+        }
+      } else {
+        // Wrong pair — shake, then flip back
+        lockRef.current = true;
+        setLocked(true);
+        setWrongPair(nextFlipped);
+        wrongTimerRef.current = setTimeout(() => {
+          setFlipped([]);
+          setWrongPair(null);
+          lockRef.current = false;
+          setLocked(false);
+        }, 900);
+      }
+    }
+  };
+
+  if (phase === "idle") {
+    return (
+      <GameShell
+        emoji="🃏"
+        title="Tech Match"
+        color={MATCH_COLOR}
+        onExit={onExit}
+        stats={
+          <StatChip
+            icon={<Trophy className="size-3.5 text-amber-300" />}
+            label="Best"
+            value={highScore > 0 ? `${highScore}s` : "—"}
+          />
+        }
+      >
+        <IntroPanel
+          emoji="🃏"
+          color={MATCH_COLOR}
+          title="Tech Match"
+          tagline="Flip the cards and pair each technology with the job it does. Train your architecture vocabulary."
+          rules={[
+            `${PAIR_COUNT} technology pairs hidden in ${PAIR_COUNT * 2} cards`,
+            "Flip two cards per move — a term and its description make a pair",
+            `+${MATCH_XP} XP per matched pair (+${PAIR_COUNT * MATCH_XP} XP for a clean board)`,
+            "Best score = your fastest completion time",
+          ]}
+          onStart={start}
+          startLabel="Start round"
+        />
+      </GameShell>
+    );
+  }
+
+  if (phase === "done") {
+    return (
+      <GameShell
+        emoji="🃏"
+        title="Tech Match"
+        color={MATCH_COLOR}
+        onExit={onExit}
+        stats={
+          <StatChip
+            icon={<Trophy className="size-3.5 text-amber-300" />}
+            label="Best"
+            value={highScore > 0 ? `${highScore}s` : "—"}
+          />
+        }
+      >
+        <div className="mx-auto max-w-xl rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center">
+          <div className="text-5xl" aria-hidden>
+            {moves <= PAIR_COUNT + 3 ? "🏆" : "🃏"}
+          </div>
+          <h3 className="mt-3 text-2xl font-black text-white">Board cleared!</h3>
+          {newBest && (
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1 text-xs font-bold text-amber-300">
+              <Sparkles className="size-3.5" />
+              New personal best!
+            </div>
+          )}
+          <div className="mt-5 grid grid-cols-3 gap-3">
+            <ResultStat label="Time" value={`${elapsed}s`} accent={MATCH_COLOR} />
+            <ResultStat label="Moves" value={`${moves}`} accent="#a855f7" />
+            <ResultStat label="XP earned" value={`+${xpEarned}`} accent="#fbbf24" />
+          </div>
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
+            <button
+              onClick={start}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl px-6 text-sm font-bold text-white transition-transform hover:scale-105 active:scale-95"
+              style={{ background: MATCH_COLOR, boxShadow: `0 8px 24px -8px ${MATCH_COLOR}` }}
+            >
+              <RotateCcw className="size-4" />
+              Play again
+            </button>
+            <Button
+              variant="outline"
+              onClick={onExit}
+              className="border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10 hover:text-white"
+            >
+              <ArrowLeft className="size-4" />
+              Back to Arena
+            </Button>
+          </div>
+        </div>
+      </GameShell>
+    );
+  }
+
+  /* ---- playing ---- */
+  const pairsFound = matched.size / 2;
+
+  return (
+    <GameShell
+      emoji="🃏"
+      title="Tech Match"
+      color={MATCH_COLOR}
+      onExit={onExit}
+      stats={
+        <>
+          <StatChip
+            icon={<CheckCircle2 className="size-3.5 text-emerald-300" />}
+            label="Pairs"
+            value={`${pairsFound}/${PAIR_COUNT}`}
+          />
+          <StatChip icon={<Timer className="size-3.5 text-sky-300" />} label="Time" value={`${elapsed}s`} />
+          <StatChip icon={<Shuffle className="size-3.5 text-purple-300" />} label="Moves" value={`${moves}`} />
+        </>
+      }
+    >
+      <div className="mx-auto max-w-3xl">
+        <div className="mb-4 text-center text-sm text-zinc-400">
+          Match each <span className="font-bold text-sky-300">technology</span> with its{" "}
+          <span className="font-bold text-purple-300">role</span> — {PAIR_COUNT - pairsFound} pair
+          {PAIR_COUNT - pairsFound === 1 ? "" : "s"} to go.
+        </div>
+        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3">
+          {cards.map((card, i) => {
+            const isUp = flipped.includes(i) || matched.has(i);
+            const isWrong = wrongPair?.includes(i) ?? false;
+            const isMatched = matched.has(i);
+            return (
+              <button
+                key={card.key}
+                onClick={() => flip(i)}
+                disabled={!isUp && (locked || flipped.length >= 2)}
+                aria-label={isUp ? card.pair.term : "Hidden card"}
+                className={cn(
+                  "relative flex aspect-square items-center justify-center rounded-xl border p-2 text-center transition-all duration-200",
+                  !isUp &&
+                    "border-sky-400/25 bg-gradient-to-br from-[#142033] to-[#0d1420] hover:-translate-y-0.5 hover:border-sky-400/60 hover:shadow-[0_10px_24px_-10px_rgba(56,189,248,0.5)]",
+                  isUp && !isMatched && !isWrong && "sw-flip-in border-sky-400/70 bg-[#16283d] scale-[1.03]",
+                  isWrong && "sw-shake border-red-400/70 bg-red-400/15",
+                  isMatched && "sw-pop border-emerald-400/60 bg-emerald-400/10 opacity-80"
+                )}
+              >
+                {!isUp ? (
+                  <span className="text-2xl opacity-40 select-none" aria-hidden>
+                    ✦
+                  </span>
+                ) : card.kind === "term" ? (
+                  <span className="flex flex-col items-center gap-1">
+                    <span className="text-2xl sm:text-3xl" aria-hidden>
+                      {card.pair.emoji}
+                    </span>
+                    <span className="text-[11px] font-black leading-tight text-sky-200 sm:text-xs">
+                      {card.pair.term}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-semibold leading-snug text-purple-200 sm:text-[11px]">
+                    {card.pair.desc}
+                  </span>
+                )}
+                {isMatched && (
+                  <CheckCircle2 className="absolute right-1.5 top-1.5 size-3.5 text-emerald-300" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-4 flex items-center justify-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={start}
+            className="border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10 hover:text-white"
+          >
+            <RotateCcw className="size-4" />
+            Restart board
+          </Button>
+          <span className="text-xs text-zinc-500">
+            +{MATCH_XP} XP per pair · fastest board: {highScore > 0 ? `${highScore}s` : "—"}
+          </span>
+        </div>
+      </div>
+    </GameShell>
+  );
+}
+
+/* ══════════════════════════════ Game 5 · Rapid Fire ══════════════════════════════ */
+
+const BLITZ_COLOR = "#34d399";
+const BLITZ_SECONDS = 75;
+const BLITZ_XP = 4;
+const BLITZ_STREAK_BONUS = 10;
+
+interface BlitzStatement {
+  text: string;
+  answer: boolean;
+  why: string;
+}
+
+/** True/false system-design facts — 13 true, 13 false, each with a one-line explanation. */
+const BLITZ_POOL: BlitzStatement[] = [
+  {
+    text: "A CDN reduces latency by serving cached content from edge locations close to users.",
+    answer: true,
+    why: "Edge PoPs store copies near users, so bytes travel shorter distances and the origin is offloaded.",
+  },
+  {
+    text: "Redis delivers sub-millisecond reads because it keeps its working set in memory.",
+    answer: true,
+    why: "RAM access is orders of magnitude faster than disk — persistence (RDB/AOF) is optional and secondary.",
+  },
+  {
+    text: "The CAP theorem says a distributed system cannot guarantee consistency, availability, and partition tolerance simultaneously.",
+    answer: true,
+    why: "When a network partition occurs, the system must sacrifice either consistency or availability.",
+  },
+  {
+    text: "Read replicas scale a database's read throughput but not its write throughput.",
+    answer: true,
+    why: "Every write still lands on the primary — replicas only serve copies of the data.",
+  },
+  {
+    text: "A message queue lets producers and consumers fail, deploy, and scale independently.",
+    answer: true,
+    why: "The queue buffers messages durably in between, decoupling the two sides in time.",
+  },
+  {
+    text: "Kafka retains messages on disk after delivery, so consumers can replay them.",
+    answer: true,
+    why: "Kafka is an append-only log — messages persist for the retention window, not just until first read.",
+  },
+  {
+    text: "Sharding spreads both data size and write load across multiple database nodes.",
+    answer: true,
+    why: "Each shard owns a slice of the keyspace, so writes no longer funnel through a single machine.",
+  },
+  {
+    text: "Consistent hashing minimizes how many cache keys get remapped when a node joins or leaves.",
+    answer: true,
+    why: "Only about 1/N of keys move — naive modulo hashing would remap nearly everything.",
+  },
+  {
+    text: "An idempotency key lets an API detect and deduplicate a retried request.",
+    answer: true,
+    why: "The server stores results per key, so a retry returns the original outcome instead of repeating the work.",
+  },
+  {
+    text: "DNS translates human-readable domain names into IP addresses.",
+    answer: true,
+    why: "Resolvers walk the DNS hierarchy — root, TLD, then authoritative nameservers — to answer the lookup.",
+  },
+  {
+    text: "Horizontal scaling adds more machines; vertical scaling makes one machine more powerful.",
+    answer: true,
+    why: "Scale-out spreads load across nodes, while scale-up buys a bigger box — until hardware limits bite.",
+  },
+  {
+    text: "A load balancer with health checks stops sending traffic to unhealthy servers.",
+    answer: true,
+    why: "Failed health probes pull a target out of rotation so requests route to healthy nodes only.",
+  },
+  {
+    text: "TLS encrypts data in transit between the client and the server.",
+    answer: true,
+    why: "The TLS handshake verifies certificates and negotiates keys, then encrypts the whole channel.",
+  },
+  {
+    text: "Redis primarily stores data on disk, which makes it a durable primary database.",
+    answer: false,
+    why: "Redis is in-memory first — disk persistence is a backup mechanism, not the primary store.",
+  },
+  {
+    text: "A cache miss is faster than reading directly from the database.",
+    answer: false,
+    why: "A miss pays the cache-lookup overhead on top of the origin read — the win comes from hits.",
+  },
+  {
+    text: "During a network partition, a CP system chooses availability over consistency.",
+    answer: false,
+    why: "It's the reverse — CP refuses requests that would break consistency, giving up availability instead.",
+  },
+  {
+    text: "Read replicas reduce the primary database's write load.",
+    answer: false,
+    why: "All writes still hit the primary; replicas only offload read traffic.",
+  },
+  {
+    text: "P99 latency is the average response time across all requests.",
+    answer: false,
+    why: "P99 is the threshold that 99% of requests finish under — a tail metric, not an average.",
+  },
+  {
+    text: "DNS record changes propagate worldwide instantly.",
+    answer: false,
+    why: "Resolvers cache records until the TTL expires, so changes can take minutes to hours to spread.",
+  },
+  {
+    text: "With eventual consistency, every read immediately returns the latest written value.",
+    answer: false,
+    why: "Replicas may briefly serve stale data — eventual consistency only promises convergence over time.",
+  },
+  {
+    text: "Kafka deletes each message as soon as one consumer has read it.",
+    answer: false,
+    why: "Kafka keeps messages for the retention window regardless of consumption, so many consumers can replay them.",
+  },
+  {
+    text: "A database can absorb unlimited concurrent writes to a single hot row without contention.",
+    answer: false,
+    why: "Row-level locks serialize concurrent writes to the same row — hot rows are a classic bottleneck.",
+  },
+  {
+    text: "WebSockets are a stateless request-response protocol.",
+    answer: false,
+    why: "WebSockets are persistent, stateful, bidirectional connections — the opposite of stateless HTTP.",
+  },
+  {
+    text: "Rate limiting only helps once an outage has already begun.",
+    answer: false,
+    why: "Rate limits shed excess load proactively, protecting backends before failure cascades.",
+  },
+  {
+    text: "Object stores like S3 are optimized for in-place edits to existing files.",
+    answer: false,
+    why: "Objects are immutable — you rewrite the whole object; the store is optimized for durable puts and gets.",
+  },
+  {
+    text: "Adding more indexes to a table makes writes faster.",
+    answer: false,
+    why: "Every insert and update must also maintain each index — indexes trade write overhead for read speed.",
+  },
+];
+
+function BlitzGame({ onAwardXp, onSaveScore, onExit, highScore, onTrack }: GameViewProps) {
+  const [phase, setPhase] = useState<"idle" | "playing" | "done">("idle");
+  const [deck, setDeck] = useState<BlitzStatement[]>([]);
+  const [idx, setIdx] = useState(0);
+  const [feedback, setFeedback] = useState<{ picked: boolean; correct: boolean; why: string } | null>(null);
+  const [timeLeft, setTimeLeft] = useState(BLITZ_SECONDS);
+  const timeRef = useRef(BLITZ_SECONDS);
+  const [correct, setCorrect] = useState(0);
+  const correctRef = useRef(0);
+  const [asked, setAsked] = useState(0);
+  const [streak, setStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
+  const [xpEarned, setXpEarned] = useState(0);
+  const [streakChip, setStreakChip] = useState(false);
+  const [newBest, setNewBest] = useState(false);
+  const lockRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const advanceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const stopTimers = () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    if (advanceRef.current) clearTimeout(advanceRef.current);
+    if (chipTimerRef.current) clearTimeout(chipTimerRef.current);
+    timerRef.current = null;
+    advanceRef.current = null;
+    chipTimerRef.current = null;
+  };
+
+  useEffect(() => stopTimers, []);
+
+  /** End the round: stop the clock, save the score, fire the tracking event. */
+  const finishRound = (finalCorrect: number) => {
+    stopTimers();
+    setNewBest(finalCorrect > highScore);
+    onSaveScore(finalCorrect);
+    onTrack("blitz-round", finalCorrect);
+    setPhase("done");
+  };
+
+  const start = () => {
+    stopTimers();
+    setDeck(shuffleArray(BLITZ_POOL));
+    setIdx(0);
+    setFeedback(null);
+    timeRef.current = BLITZ_SECONDS;
+    setTimeLeft(BLITZ_SECONDS);
+    correctRef.current = 0;
+    setCorrect(0);
+    setAsked(0);
+    setStreak(0);
+    setBestStreak(0);
+    setXpEarned(0);
+    setStreakChip(false);
+    setNewBest(false);
+    lockRef.current = false;
+    setPhase("playing");
+    // Round countdown — counts DOWN to zero and ends the round inside the tick callback.
+    timerRef.current = setInterval(() => {
+      timeRef.current = Math.max(0, timeRef.current - 1);
+      setTimeLeft(timeRef.current);
+      if (timeRef.current === 0) finishRound(correctRef.current);
+    }, 1000);
+  };
+
+  const answer = (value: boolean) => {
+    if (phase !== "playing" || lockRef.current) return;
+    const statement = deck[idx];
+    if (!statement) return;
+    lockRef.current = true;
+    const isCorrect = value === statement.answer;
+    setFeedback({ picked: value, correct: isCorrect, why: statement.why });
+    setAsked((a) => a + 1);
+    if (isCorrect) {
+      correctRef.current += 1;
+      setCorrect(correctRef.current);
+      const nextStreak = streak + 1;
+      setStreak(nextStreak);
+      setBestStreak(Math.max(bestStreak, nextStreak));
+      setXpEarned((x) => x + BLITZ_XP);
+      onAwardXp(BLITZ_XP);
+      if (nextStreak % 5 === 0) {
+        setXpEarned((x) => x + BLITZ_STREAK_BONUS);
+        onAwardXp(BLITZ_STREAK_BONUS);
+        setStreakChip(true);
+        if (chipTimerRef.current) clearTimeout(chipTimerRef.current);
+        chipTimerRef.current = setTimeout(() => setStreakChip(false), 1600);
+      }
+    } else {
+      setStreak(0);
+    }
+    // Brief feedback pause, then auto-advance to the next statement.
+    advanceRef.current = setTimeout(() => {
+      lockRef.current = false;
+      setFeedback(null);
+      if (idx + 1 >= deck.length) {
+        finishRound(correctRef.current);
+      } else {
+        setIdx(idx + 1);
+      }
+    }, 650);
+  };
+
+  if (phase === "idle") {
+    return (
+      <GameShell
+        emoji="🚀"
+        title="Rapid Fire"
+        color={BLITZ_COLOR}
+        onExit={onExit}
+        stats={
+          <StatChip icon={<Trophy className="size-3.5 text-amber-300" />} label="Best" value={`${highScore}`} />
+        }
+      >
+        <IntroPanel
+          emoji="🚀"
+          color={BLITZ_COLOR}
+          title="Rapid Fire"
+          tagline="A 75-second true/false sprint through core system design facts. Speed and streaks pay off."
+          rules={[
+            `${BLITZ_SECONDS} seconds on the clock — answer as many statements as you can`,
+            `+${BLITZ_XP} XP per correct answer, wrong ones flash a one-line explanation`,
+            `Every 5-answer streak banks a +${BLITZ_STREAK_BONUS} XP bonus`,
+            `${BLITZ_POOL.length} statements in the pool — best score is your correct count`,
+          ]}
+          onStart={start}
+          startLabel="Start sprint"
+        />
+      </GameShell>
+    );
+  }
+
+  if (phase === "done") {
+    return (
+      <GameShell
+        emoji="🚀"
+        title="Rapid Fire"
+        color={BLITZ_COLOR}
+        onExit={onExit}
+        stats={
+          <StatChip icon={<Trophy className="size-3.5 text-amber-300" />} label="Best" value={`${highScore}`} />
+        }
+      >
+        <div className="mx-auto max-w-xl rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center">
+          <div className="text-5xl" aria-hidden>
+            {correct >= 15 ? "🏆" : "🚀"}
+          </div>
+          <h3 className="mt-3 text-2xl font-black text-white">Sprint complete!</h3>
+          {newBest && (
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1 text-xs font-bold text-amber-300">
+              <Sparkles className="size-3.5" />
+              New personal best!
+            </div>
+          )}
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <ResultStat label="Correct" value={`${correct}`} accent={BLITZ_COLOR} />
+            <ResultStat
+              label="Accuracy"
+              value={`${asked > 0 ? Math.round((correct / asked) * 100) : 0}%`}
+              accent="#a855f7"
+            />
+            <ResultStat label="Best streak" value={`${bestStreak}`} accent="#fb923c" />
+            <ResultStat label="XP earned" value={`+${xpEarned}`} accent="#fbbf24" />
+          </div>
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
+            <button
+              onClick={start}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl px-6 text-sm font-bold text-white transition-transform hover:scale-105 active:scale-95"
+              style={{ background: BLITZ_COLOR, boxShadow: `0 8px 24px -8px ${BLITZ_COLOR}` }}
+            >
+              <RotateCcw className="size-4" />
+              Play again
+            </button>
+            <Button
+              variant="outline"
+              onClick={onExit}
+              className="border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10 hover:text-white"
+            >
+              <ArrowLeft className="size-4" />
+              Back to Arena
+            </Button>
+          </div>
+        </div>
+      </GameShell>
+    );
+  }
+
+  /* ---- playing ---- */
+  const statement = deck[idx];
+  if (!statement) return null;
+  const answered = feedback !== null;
+
+  const answerBtnClass = (choice: boolean) => {
+    const base =
+      "flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border px-4 text-base font-black tracking-widest transition-all active:scale-[0.98] disabled:pointer-events-none";
+    if (!answered) {
+      return `${base} ${
+        choice
+          ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-100 hover:-translate-y-0.5 hover:border-emerald-300/80 hover:bg-emerald-400/25"
+          : "border-rose-400/50 bg-rose-400/15 text-rose-100 hover:-translate-y-0.5 hover:border-rose-300/80 hover:bg-rose-400/25"
+      }`;
+    }
+    if (feedback && feedback.picked === choice) {
+      return feedback.correct
+        ? `${base} sw-pop border-emerald-300 bg-emerald-400/30 text-emerald-50`
+        : `${base} sw-shake border-red-400/60 bg-red-400/15 text-red-200`;
+    }
+    if (feedback && !feedback.correct && choice === statement.answer) {
+      return `${base} border-emerald-400/60 bg-emerald-400/15 text-emerald-200`;
+    }
+    return `${base} ${
+      choice ? "border-emerald-400/30" : "border-rose-400/30"
+    } bg-white/[0.03] text-zinc-500 opacity-40`;
+  };
+
+  return (
+    <GameShell
+      emoji="🚀"
+      title="Rapid Fire"
+      color={BLITZ_COLOR}
+      onExit={onExit}
+      stats={
+        <>
+          <StatChip
+            icon={<CheckCircle2 className="size-3.5 text-emerald-300" />}
+            label="Score"
+            value={`${correct}`}
+          />
+          <StatChip
+            icon={<Timer className={cn("size-3.5", timeLeft <= 10 ? "text-red-400" : "text-emerald-300")} />}
+            label="Time left"
+            value={`${timeLeft}s`}
+          />
+          <StatChip
+            icon={<Flame className={cn("size-3.5", streak >= 2 ? "text-orange-400" : "text-zinc-600")} />}
+            label="Streak"
+            value={streak > 0 ? `🔥 ${streak}` : "0"}
+          />
+        </>
+      }
+    >
+      <div className="mx-auto max-w-2xl">
+        {/* Round countdown bar */}
+        <div className="mb-5 h-2 w-full overflow-hidden rounded-full bg-white/10">
+          <div
+            className="h-full rounded-full transition-[width] duration-1000 ease-linear"
+            style={{
+              width: `${(timeLeft / BLITZ_SECONDS) * 100}%`,
+              background: timeLeft > 25 ? BLITZ_COLOR : timeLeft > 10 ? "#fbbf24" : "#f87171",
+            }}
+          />
+        </div>
+
+        {/* Statement card */}
+        <div
+          key={idx}
+          className={cn(
+            "rounded-2xl border p-6 transition-colors sm:p-8",
+            !answered && "border-white/10 bg-white/[0.03]",
+            answered && feedback && feedback.correct && "sw-pop border-emerald-400/60 bg-emerald-400/10",
+            answered && feedback && !feedback.correct && "sw-shake border-red-400/60 bg-red-400/10"
+          )}
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+              Statement {idx + 1} of {deck.length}
+            </span>
+            <span className="text-xs text-zinc-500">True or false?</span>
+          </div>
+          <p className="text-xl font-semibold leading-snug text-white sm:text-2xl">{statement.text}</p>
+        </div>
+
+        {/* Answer buttons */}
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <button onClick={() => answer(true)} disabled={answered} className={answerBtnClass(true)}>
+            <CheckCircle2 className="size-5" />
+            TRUE
+          </button>
+          <button onClick={() => answer(false)} disabled={answered} className={answerBtnClass(false)}>
+            <XCircle className="size-5" />
+            FALSE
+          </button>
+        </div>
+
+        {/* Feedback line */}
+        {feedback && feedback.correct && (
+          <p className="mt-3 text-center text-sm font-bold text-emerald-300">Correct! +{BLITZ_XP} XP</p>
+        )}
+        {feedback && !feedback.correct && (
+          <p className="mt-3 text-center text-xs leading-relaxed text-amber-300 sm:text-sm">
+            <span className="font-bold">Why:</span> {feedback.why}
+          </p>
+        )}
+
+        {/* Streak bonus chip */}
+        {streakChip && (
+          <div className="mt-3 flex justify-center">
+            <span className="sw-pop inline-flex items-center gap-1.5 rounded-full border border-orange-400/40 bg-orange-400/10 px-3 py-1 text-xs font-bold text-orange-300">
+              🔥 Streak x{streak} +{BLITZ_STREAK_BONUS} XP
+            </span>
+          </div>
+        )}
+
+        <div className="mt-4 text-center text-xs text-zinc-500">
+          +{BLITZ_XP} XP per correct answer · every 5-streak adds +{BLITZ_STREAK_BONUS} XP
+        </div>
+      </div>
+    </GameShell>
+  );
+}
+
+/* ══════════════════════════════ Game 6 · Scale the Stack ══════════════════════════════ */
+
+const STACK_COLOR = "#fbbf24";
+const STACK_ROUNDS = 5;
+const STACK_XP = 8;
+const STACK_SECONDS = 40;
+
+interface StackScenario {
+  need: string;
+  options: string[];
+  correct: number;
+  why: string;
+}
+
+const STACK_POOL: StackScenario[] = [
+  {
+    need: "Sub-millisecond reads on hot keys shared by 40 services",
+    options: ["PostgreSQL", "Redis cluster", "Amazon S3", "Elasticsearch"],
+    correct: 1,
+    why: "An in-memory Redis cluster answers hot-key reads in well under a millisecond — the disk-backed options can't hit that latency budget.",
+  },
+  {
+    need: "Serve a 2 GB static asset to users on every continent with the lowest possible latency",
+    options: ["Amazon S3 + CloudFront CDN", "PostgreSQL read replicas", "Kafka", "A WebSocket server"],
+    correct: 0,
+    why: "S3 stores the asset durably while CDN edge PoPs cache it near users — replicas and queues don't move bytes closer to viewers.",
+  },
+  {
+    need: "Fan click events out to 5 teams, each replaying the last 7 days independently",
+    options: ["SNS email notifications", "Synchronous HTTP calls", "Kafka with partitioned topics", "A Postgres cron job"],
+    correct: 2,
+    why: "Kafka is a durable, replayable log — independent consumer groups read the same topics at their own pace and rewind by offset.",
+  },
+  {
+    need: "Bank transfers where every debit atomically pairs with a credit — or both roll back",
+    options: ["Cassandra", "DynamoDB", "Redis", "PostgreSQL"],
+    correct: 3,
+    why: "You need strict ACID transactions — PostgreSQL commits the debit and credit atomically or rolls both back; the NoSQL options trade that guarantee for horizontal scale.",
+  },
+  {
+    need: "Typo-tolerant product search across 10 million descriptions, answered in under 100 ms",
+    options: ["Elasticsearch", "Postgres B-tree indexes", "Amazon S3", "A load balancer"],
+    correct: 0,
+    why: "Elasticsearch builds inverted indexes with fuzzy matching — purpose-made for relevance-ranked, typo-tolerant full-text search at scale.",
+  },
+  {
+    need: "Durable storage for 100 TB of user backups with 11 nines of durability",
+    options: ["Elasticsearch", "Amazon S3", "Redis cluster", "Kubernetes"],
+    correct: 1,
+    why: "Object storage is purpose-built for durable, virtually unbounded files at low cost — the others solve search, caching, and orchestration.",
+  },
+  {
+    need: "Find delivery drivers within 3 km of a rider, refreshed every few seconds",
+    options: ["PostGIS on PostgreSQL", "Amazon S3", "A Kafka consumer group", "An Nginx cache"],
+    correct: 0,
+    why: "PostGIS adds spatial R-tree indexes to Postgres, answering radius queries over lat/long coordinates in milliseconds.",
+  },
+  {
+    need: "Run 300 microservices across 3 clouds with automated restarts, rollouts, and scaling",
+    options: ["Kubernetes", "Elasticsearch", "Redis Sentinel", "Amazon S3"],
+    correct: 0,
+    why: "Kubernetes orchestrates containers — scheduling, self-healing restarts, rolling rollouts, and autoscaling across clusters and clouds.",
+  },
+  {
+    need: "Real-time player cursors and chat flowing both directions in a browser game",
+    options: ["HTTP polling every 5 seconds", "WebSocket connections", "S3 event notifications", "A nightly batch job"],
+    correct: 1,
+    why: "WebSockets keep one persistent, low-latency channel open per client — both directions push instantly without polling delays.",
+  },
+  {
+    need: "Ingest 1M sensor writes per second with time-series lookups — no joins needed",
+    options: ["A single Postgres primary", "SQLite", "Cassandra", "Elasticsearch"],
+    correct: 2,
+    why: "Cassandra's LSM-tree write path scales horizontally for seven-figure ingest — a single B-tree primary like Postgres chokes at that rate.",
+  },
+  {
+    need: "Transcode 4-hour 4K uploads into 5 resolutions without blocking the upload API",
+    options: ["Transcode inline in the API request", "A message queue with transcoding workers", "Store videos in Redis", "A CDN cache"],
+    correct: 1,
+    why: "Enqueue a job and let a worker fleet transcode asynchronously — the API returns instantly and workers retry failures independently.",
+  },
+  {
+    need: "Personalize a landing page per visitor in under 30 ms — in Tokyo, Cape Town, and São Paulo",
+    options: ["Edge compute functions (e.g. Cloudflare Workers)", "One Postgres primary in us-east-1", "A Kafka stream", "Nightly static pre-generation"],
+    correct: 0,
+    why: "Edge functions run your code in PoPs beside each user, cutting the origin round trip — a single-region database can't beat physics.",
+  },
+  {
+    need: "Rotate database credentials across 500 services instantly, without redeploys or baked-in secrets",
+    options: ["Hardcode secrets in each Dockerfile", "A Git repo with a .env file", "A Kafka topic", "A secrets manager (e.g. Vault / AWS Secrets Manager)"],
+    correct: 3,
+    why: "A secrets manager centralizes encrypted credentials with access control and rotation — services pick up new values without redeploys.",
+  },
+  {
+    need: "Stop credential-stuffing bursts before they ever reach the login service",
+    options: ["Postgres read replicas", "A Redis-backed token bucket at the gateway", "A larger CDN cache", "An Elasticsearch cluster"],
+    correct: 1,
+    why: "A Redis-backed token bucket counts requests per IP in memory at the edge and rejects bursts before they hit the login service.",
+  },
+];
+
+function StackGame({ onAwardXp, onSaveScore, onExit, highScore, onTrack }: GameViewProps) {
+  const [phase, setPhase] = useState<"idle" | "playing" | "done">("idle");
+  const [round, setRound] = useState<StackScenario[]>([]);
+  const [sIndex, setSIndex] = useState(0);
+  const [selected, setSelected] = useState<number | null>(null); // -1 = timed out
+  const [timeLeft, setTimeLeft] = useState(STACK_SECONDS);
+  const timeRef = useRef(STACK_SECONDS);
+  const [score, setScore] = useState(0);
+  const [xpEarned, setXpEarned] = useState(0);
+  const [newBest, setNewBest] = useState(false);
+  const autoRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const stopTimers = () => {
+    if (autoRef.current) clearTimeout(autoRef.current);
+    autoRef.current = null;
+  };
+
+  useEffect(() => stopTimers, []);
+
+  const armTimer = () => {
+    timeRef.current = STACK_SECONDS;
+    setTimeLeft(STACK_SECONDS);
+  };
+
+  const next = () => {
+    stopTimers();
+    if (sIndex + 1 >= round.length) {
+      setNewBest(score > highScore);
+      onSaveScore(score);
+      onTrack("stack-round", score);
+      setPhase("done");
+    } else {
+      setSIndex(sIndex + 1);
+      setSelected(null);
+      armTimer();
+    }
+  };
+
+  /** Auto-advance shortly after an answer — the manual Next button stays available. */
+  const scheduleAutoAdvance = () => {
+    if (autoRef.current) clearTimeout(autoRef.current);
+    autoRef.current = setTimeout(() => next(), 1800);
+  };
+
+  const answer = (i: number) => {
+    if (phase !== "playing" || selected !== null) return;
+    setSelected(i);
+    const s = round[sIndex];
+    if (s && i === s.correct) {
+      const nextScore = score + 1;
+      setScore(nextScore);
+      setXpEarned((x) => x + STACK_XP);
+      onAwardXp(STACK_XP);
+    }
+    scheduleAutoAdvance();
+  };
+
+  const start = () => {
+    stopTimers();
+    // Shuffle the pool, take 5, then shuffle each scenario's options (kills position bias).
+    const picked: StackScenario[] = shuffleArray(STACK_POOL)
+      .slice(0, STACK_ROUNDS)
+      .map((s) => {
+        const answerText = s.options[s.correct];
+        const options = shuffleArray(s.options);
+        return { ...s, options, correct: options.indexOf(answerText) };
+      });
+    setRound(picked);
+    setSIndex(0);
+    setSelected(null);
+    armTimer();
+    setScore(0);
+    setXpEarned(0);
+    setNewBest(false);
+    setPhase("playing");
+  };
+
+  // Per-scenario countdown — interval lives only while unanswered.
+  // Timeout (= wrong answer) is handled inside the tick callback, not the effect body.
+  useEffect(() => {
+    if (phase !== "playing" || selected !== null) return;
+    const t = setInterval(() => {
+      timeRef.current = Math.max(0, timeRef.current - 1);
+      setTimeLeft(timeRef.current);
+      if (timeRef.current === 0) {
+        setSelected(-1);
+        scheduleAutoAdvance();
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [phase, selected]);
+
+  if (phase === "idle") {
+    return (
+      <GameShell
+        emoji="🛠️"
+        title="Scale the Stack"
+        color={STACK_COLOR}
+        onExit={onExit}
+        stats={
+          <StatChip
+            icon={<Trophy className="size-3.5 text-amber-300" />}
+            label="Best"
+            value={`${highScore}/${STACK_ROUNDS}`}
+          />
+        }
+      >
+        <IntroPanel
+          emoji="🛠️"
+          color={STACK_COLOR}
+          title="Scale the Stack"
+          tagline="Pick the right technology for each scaling requirement — from caching to global delivery."
+          rules={[
+            `${STACK_ROUNDS} scenarios per round, drawn from a pool of ${STACK_POOL.length} real requirements`,
+            `${STACK_SECONDS} seconds per scenario — running out counts as wrong`,
+            `+${STACK_XP} XP per correct pick, with a one-line explanation after every answer`,
+            "Wrong options are plausible — only one technology truly fits the need",
+          ]}
+          onStart={start}
+          startLabel="Start round"
+        />
+      </GameShell>
+    );
+  }
+
+  if (phase === "done") {
+    return (
+      <GameShell
+        emoji="🛠️"
+        title="Scale the Stack"
+        color={STACK_COLOR}
+        onExit={onExit}
+        stats={
+          <StatChip
+            icon={<Trophy className="size-3.5 text-amber-300" />}
+            label="Best"
+            value={`${highScore}/${STACK_ROUNDS}`}
+          />
+        }
+      >
+        <div className="mx-auto max-w-xl rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center">
+          <div className="text-5xl" aria-hidden>
+            {score === STACK_ROUNDS ? "🏆" : "🛠️"}
+          </div>
+          <h3 className="mt-3 text-2xl font-black text-white">Stack scaled!</h3>
+          {newBest && (
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1 text-xs font-bold text-amber-300">
+              <Sparkles className="size-3.5" />
+              New personal best!
+            </div>
+          )}
+          <div className="mt-5 grid grid-cols-3 gap-3">
+            <ResultStat label="Score" value={`${score}/${round.length}`} accent={STACK_COLOR} />
+            <ResultStat
+              label="Accuracy"
+              value={`${Math.round((score / Math.max(round.length, 1)) * 100)}%`}
+              accent="#a855f7"
+            />
+            <ResultStat label="XP earned" value={`+${xpEarned}`} accent="#fbbf24" />
+          </div>
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
+            <button
+              onClick={start}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl px-6 text-sm font-bold text-white transition-transform hover:scale-105 active:scale-95"
+              style={{ background: STACK_COLOR, boxShadow: `0 8px 24px -8px ${STACK_COLOR}` }}
+            >
+              <RotateCcw className="size-4" />
+              Play again
+            </button>
+            <Button
+              variant="outline"
+              onClick={onExit}
+              className="border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10 hover:text-white"
+            >
+              <ArrowLeft className="size-4" />
+              Back to Arena
+            </Button>
+          </div>
+        </div>
+      </GameShell>
+    );
+  }
+
+  /* ---- playing ---- */
+  const s = round[sIndex];
+  if (!s) return null;
+  const answered = selected !== null;
+  const timedOut = selected === -1;
+  const isCorrect = selected === s.correct;
+  const pct = (timeLeft / STACK_SECONDS) * 100;
+
+  const optionClass = (i: number) => {
+    const base = "flex min-h-11 w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition-all";
+    if (!answered) {
+      return `${base} border-white/10 bg-white/[0.04] text-zinc-200 hover:border-amber-400/60 hover:bg-amber-400/10 hover:text-white`;
+    }
+    if (i === s.correct) return `${base} sw-pop border-emerald-400/60 bg-emerald-400/15 text-emerald-100`;
+    if (i === selected) return `${base} sw-shake border-red-400/60 bg-red-400/15 text-red-100`;
+    return `${base} border-white/10 bg-white/[0.04] text-zinc-500 opacity-50`;
+  };
+
+  return (
+    <GameShell
+      emoji="🛠️"
+      title="Scale the Stack"
+      color={STACK_COLOR}
+      onExit={onExit}
+      stats={
+        <>
+          <StatChip
+            icon={<CheckCircle2 className="size-3.5 text-emerald-300" />}
+            label="Score"
+            value={`${score}/${round.length}`}
+          />
+          <StatChip
+            icon={<Boxes className="size-3.5 text-amber-300" />}
+            label="Scenario"
+            value={`${sIndex + 1}/${round.length}`}
+          />
+          <StatChip
+            icon={<Timer className={cn("size-3.5", timeLeft <= 10 ? "text-red-400" : "text-amber-300")} />}
+            label="Timer"
+            value={`${timeLeft}s`}
+          />
+        </>
+      }
+    >
+      {/* Countdown bar */}
+      <div className="mb-5 h-2 w-full overflow-hidden rounded-full bg-white/10">
+        <div
+          key={sIndex}
+          className="h-full rounded-full transition-[width] duration-1000 ease-linear"
+          style={{
+            width: `${pct}%`,
+            background: timeLeft > 20 ? STACK_COLOR : timeLeft > 10 ? "#f47a20" : "#f87171",
+          }}
+        />
+      </div>
+
+      {/* The need */}
+      <div className="rounded-2xl border border-amber-400/25 bg-amber-400/[0.07] p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1.5 rounded-md bg-amber-400/15 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
+            <Wrench className="size-3.5" />
+            Scaling need · Scenario {sIndex + 1}/{round.length}
+          </span>
+        </div>
+        <p className="mt-2 text-lg font-semibold leading-snug text-white sm:text-xl">{s.need}</p>
+        <p className="mt-1 text-xs text-zinc-500">Pick the technology that best fits this requirement.</p>
+      </div>
+
+      {/* Options — 2x2 grid on sm+, stacked on mobile */}
+      <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+        {s.options.map((opt, i) => (
+          <button key={opt} onClick={() => answer(i)} disabled={answered} className={optionClass(i)}>
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/5 text-xs font-black text-zinc-400">
+              {"ABCD"[i]}
+            </span>
+            <span className="text-sm font-semibold">{opt}</span>
+            {answered && i === s.correct && <CheckCircle2 className="ml-auto size-5 shrink-0 text-emerald-300" />}
+            {answered && i === selected && i !== s.correct && (
+              <XCircle className="ml-auto size-5 shrink-0 text-red-300" />
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Reveal */}
+      {answered && (
+        <div
+          className={cn(
+            "mt-4 rounded-xl border px-4 py-3",
+            isCorrect ? "border-emerald-400/40 bg-emerald-400/10" : "border-red-400/40 bg-red-400/10"
+          )}
+        >
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-2 text-sm font-bold",
+              isCorrect ? "text-emerald-200" : "text-red-200"
+            )}
+          >
+            {isCorrect ? (
+              <>
+                <CheckCircle2 className="size-4" /> Right tool! +{STACK_XP} XP
+              </>
+            ) : timedOut ? (
+              <>
+                <Timer className="size-4" /> Time&apos;s up! — the best fit was {s.options[s.correct]}
+              </>
+            ) : (
+              <>
+                <XCircle className="size-4" /> Not quite — the best fit was {s.options[s.correct]}
+              </>
+            )}
+          </div>
+          <p className="mt-1.5 text-sm leading-relaxed text-zinc-300">{s.why}</p>
+          <Button onClick={next} size="sm" className="mt-3 bg-amber-500 font-bold text-white hover:bg-amber-400">
+            {sIndex + 1 >= round.length ? "See results" : "Next scenario"}
+            <ArrowRight className="size-4" />
+          </Button>
+        </div>
+      )}
+    </GameShell>
+  );
+}
+
 /* ══════════════════════════════ Hub ══════════════════════════════ */
 
 interface GameMeta {
@@ -1671,6 +2966,8 @@ interface GameMeta {
   borderHover: string;
   glowHover: string;
   formatScore: (n: number) => string;
+  /** For Tech Match the best score is a time — lower is better. */
+  lowerIsBetter?: boolean;
 }
 
 const GAMES: GameMeta[] = [
@@ -1684,7 +2981,7 @@ const GAMES: GameMeta[] = [
     tags: ["Architecture", "Flow Design"],
     color: "#a855f7",
     borderHover: "hover:border-purple-500/60",
-    glowHover: "hover:shadow-[0_20px_50px_-16px_rgba(168,85,247,0.5)]",
+    glowHover: "hover:shadow-[0_20px_50px_-16px_rgba(168,85,247,0.55)]",
     formatScore: (n) => `${n} flow${n === 1 ? "" : "s"}`,
   },
   {
@@ -1697,7 +2994,7 @@ const GAMES: GameMeta[] = [
     tags: ["Decision Making", "Timed"],
     color: "#f47a20",
     borderHover: "hover:border-orange-400/60",
-    glowHover: "hover:shadow-[0_20px_50px_-16px_rgba(244,122,32,0.5)]",
+    glowHover: "hover:shadow-[0_20px_50px_-16px_rgba(244,122,32,0.55)]",
     formatScore: (n) => `${n}/8`,
   },
   {
@@ -1710,12 +3007,62 @@ const GAMES: GameMeta[] = [
     tags: ["Debugging", "Bottleneck Analysis"],
     color: "#f87171",
     borderHover: "hover:border-red-400/60",
-    glowHover: "hover:shadow-[0_20px_50px_-16px_rgba(248,113,113,0.5)]",
+    glowHover: "hover:shadow-[0_20px_50px_-16px_rgba(248,113,113,0.55)]",
     formatScore: (n) => `${n} case${n === 1 ? "" : "s"}`,
+  },
+  {
+    id: "match",
+    emoji: "🃏",
+    icon: Layers,
+    title: "Tech Match",
+    description:
+      "A memory game with a twist: pair each technology with the role it plays. Train your architecture vocabulary.",
+    tags: ["Memory", "Vocabulary"],
+    color: "#38bdf8",
+    borderHover: "hover:border-sky-400/60",
+    glowHover: "hover:shadow-[0_20px_50px_-16px_rgba(56,189,248,0.55)]",
+    formatScore: (n) => (n > 0 ? `best ${n}s` : "—"),
+    lowerIsBetter: true,
+  },
+  {
+    id: "blitz",
+    emoji: "🚀",
+    icon: Rocket,
+    title: "Rapid Fire",
+    description:
+      "A 75-second true/false sprint through system design facts. Fast answers build streak bonuses.",
+    tags: ["Speed", "True/False"],
+    color: "#34d399",
+    borderHover: "hover:border-emerald-400/60",
+    glowHover: "hover:shadow-[0_20px_50px_-16px_rgba(52,211,153,0.55)]",
+    formatScore: (n) => `${n} correct`,
+  },
+  {
+    id: "stack",
+    emoji: "🛠️",
+    icon: Wrench,
+    title: "Scale the Stack",
+    description:
+      "Pick the right technology for each scaling requirement — from caching to global delivery.",
+    tags: ["Tech Choices", "Scenarios"],
+    color: "#fbbf24",
+    borderHover: "hover:border-amber-400/60",
+    glowHover: "hover:shadow-[0_20px_50px_-16px_rgba(251,191,36,0.55)]",
+    formatScore: (n) => `${n}/5`,
   },
 ];
 
-function GameCard({ meta, best, onPlay }: { meta: GameMeta; best: number; onPlay: () => void }) {
+function GameCard({
+  meta,
+  best,
+  onPlay,
+  index,
+}: {
+  meta: GameMeta;
+  best: number;
+  onPlay: () => void;
+  index: number;
+}) {
   const Icon = meta.icon;
   const btnStyle: CSSProperties = {
     background: meta.color,
@@ -1724,13 +3071,20 @@ function GameCard({ meta, best, onPlay }: { meta: GameMeta; best: number; onPlay
   return (
     <div
       className={cn(
-        "group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] p-6 transition-all duration-300 hover:-translate-y-1",
+        "group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] p-6 transition-all duration-300 hover:-translate-y-1 sw-fade-up",
         meta.borderHover,
         meta.glowHover
       )}
+      style={{ animationDelay: `${index * 90}ms` }}
     >
+      {/* Ambient corner glows — two per card for even lighting */}
       <div
-        className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full opacity-20 blur-3xl transition-opacity duration-300 group-hover:opacity-40"
+        className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full opacity-30 blur-3xl transition-opacity duration-300 group-hover:opacity-60"
+        style={{ background: meta.color }}
+        aria-hidden
+      />
+      <div
+        className="pointer-events-none absolute -bottom-20 -left-16 h-40 w-40 rounded-full opacity-20 blur-3xl transition-opacity duration-300 group-hover:opacity-45"
         style={{ background: meta.color }}
         aria-hidden
       />
@@ -1758,7 +3112,7 @@ function GameCard({ meta, best, onPlay }: { meta: GameMeta; best: number; onPlay
         <div className="flex items-center gap-1.5 text-xs text-zinc-400">
           <Trophy className="size-3.5 shrink-0 text-amber-300" />
           <span>
-            Best: <span className="font-bold text-zinc-200">{meta.formatScore(best)}</span>
+            Best: <span className="font-bold text-zinc-200">{best > 0 || !meta.lowerIsBetter ? meta.formatScore(best) : "—"}</span>
           </span>
         </div>
         <button
@@ -1776,48 +3130,199 @@ function GameCard({ meta, best, onPlay }: { meta: GameMeta; best: number; onPlay
 
 /* ══════════════════════════════ Main export ══════════════════════════════ */
 
+interface XpFloat {
+  id: number;
+  amount: number;
+}
+
+interface AchvToast {
+  id: number;
+  def: AchievementDef;
+}
+
+let floatSeq = 1;
+let toastSeq = 1;
+
 export function GameArena({ onBack }: { onBack: () => void }) {
   const [view, setView] = useState<GameId | null>(null);
   const [xp, setXp] = useState<XpState>(EMPTY_XP);
   const [scores, setScores] = useState<Record<string, number>>({});
+  const [achv, setAchv] = useState<Set<string>>(new Set());
+  const [xpFloats, setXpFloats] = useState<XpFloat[]>([]);
+  const [toasts, setToasts] = useState<AchvToast[]>([]);
+  const [levelUp, setLevelUp] = useState<Level | null>(null);
   const xpRef = useRef<XpState>(EMPTY_XP);
   const scoresRef = useRef<Record<string, number>>({});
+  const achvRef = useRef<Set<string>>(new Set());
+  const playedRef = useRef<Set<string>>(new Set());
 
   // Load persisted state after mount (SSR-safe).
   useEffect(() => {
     xpRef.current = loadXp();
     scoresRef.current = loadScores();
+    achvRef.current = loadAchv();
+    playedRef.current = loadPlayed();
     setXp(xpRef.current);
     setScores(scoresRef.current);
+    setAchv(new Set(achvRef.current));
   }, []);
 
-  const handleAwardXp = useCallback((amount: number) => {
-    const next = computeNextXp(xpRef.current, amount);
-    xpRef.current = next;
-    persistXp(next);
-    setXp(next);
+  /** Unlock an achievement (idempotent) + raise a toast. */
+  const unlock = useCallback((id: string) => {
+    if (achvRef.current.has(id)) return;
+    const def = ACHIEVEMENTS.find((a) => a.id === id);
+    if (!def) return;
+    achvRef.current = new Set(achvRef.current).add(id);
+    persistAchv(achvRef.current);
+    setAchv(achvRef.current);
+    const toast: AchvToast = { id: toastSeq++, def };
+    setToasts((t) => [...t, toast]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== toast.id)), 4200);
   }, []);
 
-  const handleSaveScore = useCallback((gameId: GameId, score: number) => {
-    const best = Math.max(scoresRef.current[gameId] ?? 0, score);
+  const handleAwardXp = useCallback(
+    (amount: number) => {
+      const prev = xpRef.current;
+      const next = computeNextXp(prev, amount);
+      xpRef.current = next;
+      persistXp(next);
+      setXp(next);
+
+      // Floating +XP chip
+      const fl: XpFloat = { id: floatSeq++, amount };
+      setXpFloats((f) => [...f, fl]);
+      setTimeout(() => setXpFloats((f) => f.filter((x) => x.id !== fl.id)), 1700);
+
+      // XP & streak achievements
+      if (prev.total === 0) unlock("first-blood");
+      if (next.total >= 250) unlock("xp-250");
+      if (next.total >= 1000) unlock("xp-1000");
+      if (next.streak >= 3) unlock("on-fire");
+
+      // Level-up banner
+      const prevLevel = levelIndexOf(prev.total);
+      const nextLevel = levelIndexOf(next.total);
+      if (nextLevel > prevLevel) {
+        setLevelUp(LEVELS[nextLevel]);
+        setTimeout(() => setLevelUp(null), 5000);
+      }
+    },
+    [unlock],
+  );
+
+  const handleSaveScore = useCallback((gameId: GameId, score: number, lowerIsBetter = false) => {
+    const prev = scoresRef.current[gameId];
+    const best =
+      prev === undefined || prev === 0
+        ? score
+        : lowerIsBetter
+          ? Math.min(prev, score)
+          : Math.max(prev, score);
     const next = { ...scoresRef.current, [gameId]: best };
     scoresRef.current = next;
     persistScores(next);
     setScores(next);
   }, []);
 
+  /** Game events → achievements. */
+  const handleTrack = useCallback(
+    (event: GameTrackEvent, value?: number) => {
+      switch (event) {
+        case "flow-solved":
+          if ((value ?? 0) >= 3) unlock("flow-master");
+          break;
+        case "quiz-round":
+          if ((value ?? 0) >= Q_COUNT) unlock("quiz-perfect");
+          break;
+        case "debug-round":
+          if ((value ?? 0) >= ROUND_CASES) unlock("debug-perfect");
+          break;
+        case "match-round":
+          if (typeof value === "number" && value <= 90) unlock("sharp-mind");
+          break;
+        case "blitz-round":
+          if ((value ?? 0) >= 15) unlock("blitz-perfect");
+          break;
+        case "stack-round":
+          if ((value ?? 0) >= STACK_ROUNDS) unlock("stack-perfect");
+          break;
+      }
+    },
+    [unlock],
+  );
+
+  const openGame = useCallback(
+    (id: GameId) => {
+      setView(id);
+      if (!playedRef.current.has(id)) {
+        playedRef.current = new Set(playedRef.current).add(id);
+        persistPlayed(playedRef.current);
+        if (playedRef.current.size >= GAMES.length) unlock("polymath");
+      }
+    },
+    [unlock],
+  );
+
   const active = view ? GAMES.find((g) => g.id === view) : undefined;
+
+  // Level progress (hub)
+  const levelIdx = levelIndexOf(xp.total);
+  const level = LEVELS[levelIdx];
+  const nextLevel = LEVELS[levelIdx + 1];
+  const levelPct = nextLevel
+    ? Math.min(100, Math.round(((xp.total - level.min) / (nextLevel.min - level.min)) * 100))
+    : 100;
+  const achvCount = achv.size;
 
   return (
     <section
       aria-label="Game Arena"
-      className="relative overflow-hidden rounded-3xl border border-purple-500/20 bg-[#0d0a1c] p-4 text-zinc-100 sm:p-6 lg:p-8"
+      className="relative flex flex-1 flex-col overflow-hidden rounded-3xl border border-purple-500/20 bg-[#0d0a1c] p-4 text-zinc-100 sm:p-6 lg:p-8"
     >
       {/* Ambient glows */}
       <div className="sw-glow-pulse pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-purple-600/20 blur-3xl" aria-hidden />
       <div className="sw-glow-pulse pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-orange-500/15 blur-3xl" aria-hidden />
 
-      <div className="relative z-10">
+      {/* Achievement toasts */}
+      <div className="pointer-events-none absolute left-1/2 top-4 z-30 flex w-[min(92vw,380px)] -translate-x-1/2 flex-col gap-2">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className="sw-pop flex items-center gap-3 rounded-xl border bg-[#171029]/95 px-4 py-3 shadow-2xl backdrop-blur"
+            style={{ borderColor: `${t.def.color}66`, boxShadow: `0 12px 36px -12px ${t.def.color}88` }}
+            role="status"
+          >
+            <span className="text-2xl" aria-hidden>{t.def.emoji}</span>
+            <div className="min-w-0">
+              <div className="text-[10px] font-black uppercase tracking-widest" style={{ color: t.def.color }}>
+                Achievement unlocked
+              </div>
+              <div className="truncate text-sm font-bold text-white">{t.def.title}</div>
+              <div className="truncate text-xs text-zinc-400">{t.def.desc}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Level-up banner */}
+      {levelUp && (
+        <button
+          onClick={() => setLevelUp(null)}
+          className="sw-pop absolute left-1/2 top-4 z-30 flex w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-2xl border border-amber-400/50 bg-gradient-to-r from-[#2a1c05] via-[#1f1608] to-[#2a1c05] px-5 py-4 text-left shadow-[0_16px_48px_-12px_rgba(251,191,36,0.5)]"
+          role="status"
+        >
+          <span className="text-4xl" aria-hidden>{levelUp.emoji}</span>
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-black uppercase tracking-widest text-amber-300">
+              Level up — rank {levelIdx + 1}/{LEVELS.length} reached
+            </div>
+            <div className="sw-gradient-warm-text text-lg font-black leading-tight">{levelUp.title}</div>
+          </div>
+          <Sparkles className="size-5 shrink-0 text-amber-300" />
+        </button>
+      )}
+
+      <div className="relative z-10 flex-1">
         {active ? (
           <>
             {active.id === "flow" && (
@@ -1827,6 +3332,7 @@ export function GameArena({ onBack }: { onBack: () => void }) {
                 onAwardXp={handleAwardXp}
                 onSaveScore={(s) => handleSaveScore("flow", s)}
                 onExit={() => setView(null)}
+                onTrack={handleTrack}
               />
             )}
             {active.id === "architect" && (
@@ -1836,6 +3342,7 @@ export function GameArena({ onBack }: { onBack: () => void }) {
                 onAwardXp={handleAwardXp}
                 onSaveScore={(s) => handleSaveScore("architect", s)}
                 onExit={() => setView(null)}
+                onTrack={handleTrack}
               />
             )}
             {active.id === "debug" && (
@@ -1845,32 +3352,65 @@ export function GameArena({ onBack }: { onBack: () => void }) {
                 onAwardXp={handleAwardXp}
                 onSaveScore={(s) => handleSaveScore("debug", s)}
                 onExit={() => setView(null)}
+                onTrack={handleTrack}
+              />
+            )}
+            {active.id === "match" && (
+              <MatchGame
+                key="match"
+                highScore={scores["match"] ?? 0}
+                onAwardXp={handleAwardXp}
+                onSaveScore={(s) => handleSaveScore("match", s, true)}
+                onExit={() => setView(null)}
+                onTrack={handleTrack}
+              />
+            )}
+            {active.id === "blitz" && (
+              <BlitzGame
+                key="blitz"
+                highScore={scores["blitz"] ?? 0}
+                onAwardXp={handleAwardXp}
+                onSaveScore={(s) => handleSaveScore("blitz", s)}
+                onExit={() => setView(null)}
+                onTrack={handleTrack}
+              />
+            )}
+            {active.id === "stack" && (
+              <StackGame
+                key="stack"
+                highScore={scores["stack"] ?? 0}
+                onAwardXp={handleAwardXp}
+                onSaveScore={(s) => handleSaveScore("stack", s)}
+                onExit={() => setView(null)}
+                onTrack={handleTrack}
               />
             )}
           </>
         ) : (
           <div className="sw-fade-up">
             {/* Header */}
-            <div className="mb-8 flex flex-wrap items-center gap-4">
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={onBack}
-                aria-label="Back to home"
-                className="border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white"
-              >
-                <ArrowLeft className="size-5" />
-              </Button>
-              <div className="min-w-0 flex-1">
-                <h2 className="text-2xl font-black text-white sm:text-3xl">
-                  🎮 Game <span className="sw-gradient-text">Arena</span>
-                </h2>
-                <p className="mt-0.5 text-sm text-zinc-400">
-                  Test your knowledge with gamified challenges
-                </p>
+            <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="flex items-center gap-4">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={onBack}
+                  aria-label="Back to home"
+                  className="shrink-0 border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white"
+                >
+                  <ArrowLeft className="size-5" />
+                </Button>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-2xl font-black text-white sm:text-3xl">
+                    🎮 Game <span className="sw-gradient-text">Arena</span>
+                  </h2>
+                  <p className="mt-0.5 text-sm text-zinc-400">
+                    Test your knowledge with gamified challenges
+                  </p>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2">
+              <div className="relative flex flex-wrap items-center gap-2 sm:ml-auto">
+                <div className="sw-breathe flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2">
                   <Zap className="size-4 text-amber-300" />
                   <span className="text-base font-black tabular-nums text-amber-200">
                     {xp.total.toLocaleString()}
@@ -1886,14 +3426,119 @@ export function GameArena({ onBack }: { onBack: () => void }) {
                     </span>
                   </div>
                 )}
+                {/* Floating +XP chips */}
+                <div className="pointer-events-none absolute -bottom-8 right-0 flex flex-col items-end">
+                  {xpFloats.map((f) => (
+                    <span
+                      key={f.id}
+                      className="sw-xp-float text-sm font-black text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.6)]"
+                    >
+                      +{f.amount} XP
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Level progress */}
+            <div className="mb-6 flex flex-wrap items-center gap-4 rounded-2xl border border-purple-500/25 bg-purple-500/[0.06] p-4 sm:p-5">
+              <div
+                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-purple-400/40 bg-purple-400/10 text-3xl"
+                aria-hidden
+              >
+                {level.emoji}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="text-sm font-black text-white">{level.title}</span>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-purple-300">
+                    Rank {levelIdx + 1}/{LEVELS.length}
+                  </span>
+                </div>
+                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="relative h-full rounded-full transition-[width] duration-700 ease-out"
+                    style={{
+                      width: `${levelPct}%`,
+                      background: "linear-gradient(90deg, #a855f7, #f47a20)",
+                    }}
+                  >
+                    {levelPct > 0 && levelPct < 100 && (
+                      <span className="sw-shimmer absolute inset-0 rounded-full" aria-hidden />
+                    )}
+                  </div>
+                </div>
+                <div className="mt-1.5 text-xs text-zinc-400">
+                  {nextLevel ? (
+                    <>
+                      <span className="font-bold tabular-nums text-zinc-200">
+                        {nextLevel.min - xp.total} XP
+                      </span>{" "}
+                      to <span className="font-semibold">{nextLevel.emoji} {nextLevel.title}</span>
+                    </>
+                  ) : (
+                    <span className="font-semibold text-amber-300">Maximum rank reached — Grandmaster of Scale 👑</span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-zinc-300">
+                <Trophy className="size-3.5 text-amber-300" />
+                <span className="font-bold tabular-nums">{achvCount}</span>
+                <span className="text-zinc-500">/ {ACHIEVEMENTS.length} badges</span>
               </div>
             </div>
 
             {/* Game cards */}
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {GAMES.map((g) => (
-                <GameCard key={g.id} meta={g} best={scores[g.id] ?? 0} onPlay={() => setView(g.id)} />
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              {GAMES.map((g, i) => (
+                <GameCard
+                  key={g.id}
+                  meta={g}
+                  best={scores[g.id] ?? 0}
+                  onPlay={() => openGame(g.id)}
+                  index={i}
+                />
               ))}
+            </div>
+
+            {/* Achievements strip */}
+            <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                  🏅 Achievements
+                </span>
+                <span className="text-xs text-zinc-500">
+                  {achvCount} of {ACHIEVEMENTS.length} unlocked
+                </span>
+              </div>
+              <div className="sw-scroll flex gap-2.5 overflow-x-auto pb-1">
+                {ACHIEVEMENTS.map((a) => {
+                  const got = achv.has(a.id);
+                  return (
+                    <div
+                      key={a.id}
+                      title={got ? `${a.title} — ${a.desc}` : `Locked: ${a.desc}`}
+                      className={cn(
+                        "flex w-32 shrink-0 flex-col items-center gap-1 rounded-xl border px-2 py-3 text-center transition-all",
+                        got
+                          ? "border-transparent bg-white/[0.06]"
+                          : "border-white/10 bg-white/[0.02] opacity-45"
+                      )}
+                      style={got ? { borderColor: `${a.color}55`, boxShadow: `inset 0 0 24px -8px ${a.color}44` } : undefined}
+                    >
+                      <span className={cn("text-2xl", got && "sw-pop")} aria-hidden>
+                        {got ? a.emoji : "🔒"}
+                      </span>
+                      <span
+                        className={cn("text-[11px] font-bold leading-tight", got ? "text-white" : "text-zinc-500")}
+                      >
+                        {a.title}
+                      </span>
+                      <span className="text-[9px] leading-tight text-zinc-400/80">{a.desc}</span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* XP rules */}
@@ -1907,6 +3552,15 @@ export function GameArena({ onBack }: { onBack: () => void }) {
               </span>
               <span className="rounded-md border border-red-400/25 bg-red-400/10 px-2 py-1 font-semibold text-red-300">
                 +15 debug solved
+              </span>
+              <span className="rounded-md border border-sky-400/25 bg-sky-400/10 px-2 py-1 font-semibold text-sky-300">
+                +5 matched pair
+              </span>
+              <span className="rounded-md border border-emerald-400/25 bg-emerald-400/10 px-2 py-1 font-semibold text-emerald-300">
+                +4 rapid answer
+              </span>
+              <span className="rounded-md border border-amber-400/25 bg-amber-400/10 px-2 py-1 font-semibold text-amber-300">
+                +8 stack pick
               </span>
             </div>
           </div>

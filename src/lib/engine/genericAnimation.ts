@@ -35,6 +35,7 @@ type Layout =
   | "linear"        // horizontal left→right chain
   | "linear-bi"     // horizontal chain with return arrows
   | "tree"          // hub + leaves
+  | "fanout"        // source left → hub center → leaves stacked right (+ db bottom)
   | "ring"          // circular
   | "compare"       // two sides
   | "triangle"      // three corners
@@ -168,7 +169,7 @@ const PIPELINES: Record<string, Pipeline> = {
 
   /* ---------- Core Infrastructure ---------- */
   "load-balancing": {
-    layout: "tree",
+    layout: "fanout",
     nodes: [
       N("client", "Clients", "incoming"),
       N("loadbalancer", "LB", "round-robin"),
@@ -2374,12 +2375,71 @@ function buildPipeline(
     return conn;
   };
 
+  /* Space reserved at the top for the topic title chip and at the
+     bottom for labels/descriptions — nodes must stay inside this band
+     or they clip/overlap (the bug this layout rewrite fixes).
+     BOT additionally reserves the overlaid step-description + controls
+     panel so the diagram always stays visible above it. */
+  const TOP = 64;
+  const BOT = 48 + (engine.bottomInset || 0);
+
+  /* Truncate labels using real font metrics so neighbours never
+     collide when spacing is tight (falls back gracefully if the
+     canvas context can't measure). */
+  const fit = (label: string, spacing: number): string => {
+    try {
+      engine.ctx.font = "600 12px Outfit, sans-serif";
+      const maxW = Math.max(24, spacing - 8);
+      if (engine.ctx.measureText(label).width <= maxW) return label;
+      let out = label;
+      while (out.length > 1 && engine.ctx.measureText(out + "…").width > maxW) {
+        out = out.slice(0, -1);
+      }
+      return out.trimEnd() + "…";
+    } catch {
+      return label;
+    }
+  };
+
   if (layout === "linear" || layout === "linear-bi") {
-    const padX = 90;
-    const usable = Math.max(400, W - padX * 2);
+    /* padX must clear a node's half-width (35px) plus a real margin
+       so first/last nodes never touch the canvas edges. */
+    const padX = Math.max(50, Math.min(90, W * 0.08));
+    const usable = Math.max(140, W - padX * 2);
     const spacing = nodeCount > 1 ? Math.min(180, usable / (nodeCount - 1)) : 0;
-    const startX = cx - ((nodeCount - 1) * spacing) / 2;
-    nodes.forEach((n, i) => place(n.icon, startX + i * spacing, cy, n.label, n.role));
+
+    if (spacing >= 126 || nodeCount <= 4) {
+      /* Single horizontal row — plenty of room for every node. */
+      const midY = (TOP + H - BOT) / 2;
+      const startX = cx - ((nodeCount - 1) * spacing) / 2;
+      nodes.forEach((n, i) =>
+        place(n.icon, startX + i * spacing, midY, fit(n.label, spacing), n.role),
+      );
+    } else {
+      /* Serpentine — wrap the chain across two rows so nodes never
+         overlap on narrow canvases. Row 1 flows left→right, row 2
+         right→left directly beneath the chain's turning point. */
+      const perRow = Math.ceil(nodeCount / 2);
+      const rowSpacing = Math.min(180, usable / Math.max(1, perRow - 1));
+      const bandH = H - TOP - BOT;
+      const rowGap = Math.min(105, Math.max(60, bandH / 2 - 55));
+      const midY = TOP + bandH / 2;
+      const yTop = midY - rowGap;
+      const yBottom = midY + rowGap;
+      const startX = cx - ((perRow - 1) * rowSpacing) / 2;
+      nodes.forEach((n, i) => {
+        const row = Math.floor(i / perRow);
+        const idxInRow = i % perRow;
+        const col = row === 0 ? idxInRow : perRow - 1 - idxInRow;
+        place(
+          n.icon,
+          startX + col * rowSpacing,
+          row === 0 ? yTop : yBottom,
+          fit(n.label, rowSpacing),
+          n.role,
+        );
+      });
+    }
     for (let i = 0; i < built.length - 1; i++) {
       const elabel = pipeline.edgeLabels?.[i] || "";
       link(built[i].entity, built[i + 1].entity, { label: elabel });
@@ -2390,11 +2450,23 @@ function buildPipeline(
       }
     }
   } else if (layout === "chain-vert") {
-    const padY = 60;
-    const usable = Math.max(300, H - padY * 2);
-    const spacing = nodeCount > 1 ? Math.min(120, usable / (nodeCount - 1)) : 0;
-    const startY = cy - ((nodeCount - 1) * spacing) / 2;
-    nodes.forEach((n, i) => place(n.icon, cx, startY + i * spacing, n.label, n.role));
+    /* Vertical chains that don't fit one column wrap into a serpentine
+       of up to 3 columns (down, up, down…) so nodes never stack. */
+    const usableV = Math.max(120, H - TOP - BOT - 6);
+    const slotH = 104; // tallest node (80) + label gap
+    const slotsPerCol = Math.max(1, Math.floor(usableV / slotH));
+    const cols = Math.min(3, Math.max(1, Math.ceil(nodeCount / slotsPerCol)));
+    const perCol = Math.ceil(nodeCount / cols);
+    const colSpacing = Math.min(120, (usableV - 40) / Math.max(1, perCol - 1));
+    const yStart = TOP + 52;
+    const colGap = Math.min(W / (cols + 1), 200);
+    nodes.forEach((n, i) => {
+      const col = Math.floor(i / perCol);
+      const idx = i % perCol;
+      const x = cx + (col - (cols - 1) / 2) * colGap;
+      const slot = col % 2 === 0 ? idx : perCol - 1 - idx;
+      place(n.icon, x, yStart + slot * colSpacing, cols > 1 ? fit(n.label, colGap) : n.label, n.role);
+    });
     for (let i = 0; i < built.length - 1; i++) {
       const elabel = pipeline.edgeLabels?.[i] || "";
       link(built[i].entity, built[i + 1].entity, {
@@ -2402,25 +2474,107 @@ function buildPipeline(
       });
     }
   } else if (layout === "tree") {
+    /* Hub on top, leaves fanned out in up to two rows below — an
+       org-chart style that always fits the canvas. */
     const hub = nodes[0];
-    const hubE = place(hub.icon, cx, cy - 60, hub.label, hub.role);
-    const radius = Math.min(220, W / 4);
-    for (let i = 1; i < nodeCount; i++) {
-      const n = nodes[i];
-      const angle = ((i - 1) / Math.max(1, nodeCount - 1)) * Math.PI - Math.PI / 2;
-      const x = cx + Math.cos(angle) * radius;
-      const y = cy - 60 + Math.sin(angle) * radius * 0.85;
-      const e = place(n.icon, x, y, n.label, n.role);
-      link(hubE, e);
+    const bandH = H - TOP - BOT;
+    const hubY = Math.max(TOP + 46, TOP + bandH * 0.34);
+    const hubE = place(hub.icon, cx, hubY, hub.label, hub.role);
+    const leaves = nodes.slice(1);
+    const leafCount = leaves.length;
+    const padX = Math.max(50, Math.min(90, W * 0.08));
+    const usable = Math.max(140, W - padX * 2);
+    const oneRowSpacing = leafCount > 1 ? usable / (leafCount - 1) : 0;
+    const rows = oneRowSpacing < 126 && leafCount > 3 ? 2 : 1;
+    const rowGap = Math.min(110, Math.max(92, bandH * 0.32));
+    if (rows === 1) {
+      const spacing = Math.min(180, oneRowSpacing);
+      const startX = cx - ((leafCount - 1) * spacing) / 2;
+      const y = Math.min(H - BOT - 46, hubY + rowGap);
+      leaves.forEach((n, i) => {
+        const e = place(n.icon, startX + i * spacing, y, fit(n.label, spacing), n.role);
+        link(hubE, e);
+      });
+    } else {
+      const per = Math.ceil(leafCount / 2);
+      const spacing = Math.min(180, usable / Math.max(1, per - 1));
+      let y1 = hubY + rowGap;
+      let y2 = Math.min(y1 + 100, H - BOT - 14);
+      if (y2 - y1 < 92) y1 = Math.max(hubY + 92, y2 - 96);
+      leaves.forEach((n, i) => {
+        const row = i < per ? 0 : 1;
+        const idx = row === 0 ? i : i - per;
+        const countInRow = row === 0 ? per : leafCount - per;
+        const startX = cx - ((countInRow - 1) * spacing) / 2;
+        const e = place(
+          n.icon, startX + idx * spacing, row === 0 ? y1 : y2,
+          fit(n.label, spacing), n.role,
+        );
+        link(hubE, e);
+      });
+    }
+  } else if (layout === "fanout") {
+    /* Source on the left, distributor in the center, leaves fanned out in a
+       vertical stack on the right, database parked at the bottom — the
+       classic load-balancer picture. Falls back gracefully when the node
+       list is shorter than the ideal shape. */
+    const padX = Math.max(60, Math.min(100, W * 0.09));
+    const srcX = padX + 24;
+    const leafX = W - padX - 24;
+    const hubX = (srcX + leafX) / 2;
+    const hasHub = nodeCount >= 4;
+    const src = nodes[0];
+    const hub = hasHub ? nodes[1] : null;
+    const rest = nodes.slice(hasHub ? 2 : 1);
+    const lastIsDb = rest.length > 1 && rest[rest.length - 1].icon === "database";
+    const leaves = lastIsDb ? rest.slice(0, -1) : rest;
+    const db = lastIsDb ? rest[rest.length - 1] : null;
+
+    /* The whole diagram lives in the band between TOP and BOT (BOT already
+       reserves the overlaid description/controls panel). The DB sits in the
+       last ~100px of the band; leaves stack above it; src/hub centre on the
+       full band so the composition balances vertically. */
+    const bandTop = TOP + 36;
+    const bandBottom = H - BOT - 10;
+    const dbY = db ? bandBottom - 44 : 0;
+    const leafBottom = db ? dbY - 106 : bandBottom - 26;
+    const leafTop = bandTop;
+    const bandCenter = (leafTop + (db ? dbY : leafBottom)) / 2;
+
+    const srcE = place(src.icon, srcX, bandCenter, src.label, src.role);
+    const hubE = hub ? place(hub.icon, hubX, bandCenter, hub.label, hub.role) : null;
+
+    /* Leaves stacked on the right — gap must clear node height (80) + the
+       two-line label beneath it (~34px), so ≥ 118 minimum. */
+    const span = Math.max(1, leafBottom - leafTop);
+    const gap = leaves.length > 1 ? Math.min(150, Math.max(118, span / (leaves.length - 1))) : 0;
+    const yStart = leafTop + Math.max(0, (span - gap * (leaves.length - 1)) / 2);
+    const leafEs = leaves.map((n, i) =>
+      place(n.icon, leafX, yStart + i * gap, n.label, n.role),
+    );
+
+    const dbE = db ? place(db.icon, hubX + (leafX - hubX) / 2, dbY, db.label, db.role) : null;
+
+    /* Connections: src → hub → each leaf; leaves (or hub) → db */
+    if (hubE) {
+      link(srcE, hubE, { label: pipeline.edgeLabels?.[0] || "" });
+      leafEs.forEach((e) => link(hubE!, e));
+    } else {
+      leafEs.forEach((e) => link(srcE, e));
+    }
+    if (dbE) {
+      if (leafEs.length > 0) leafEs.forEach((e) => link(e, dbE));
+      else if (hubE) link(hubE, dbE);
     }
   } else if (layout === "mesh") {
-    const count = nodeCount;
-    const radius = Math.min(180, W / 5);
+    /* Offset the circle so no node sits at 12 o'clock under the title
+       chip, and clamp the radius to the canvas HEIGHT as well. */
+    const midY = (TOP + H - BOT) / 2;
+    const radius = Math.min(180, W / 2 - 70, (H - TOP - BOT) / 2.6);
+    const offset = Math.PI / nodeCount;
     nodes.forEach((n, i) => {
-      const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
-      const x = cx + Math.cos(angle) * radius;
-      const y = cy + Math.sin(angle) * radius;
-      place(n.icon, x, y, n.label, n.role);
+      const angle = (i / nodeCount) * Math.PI * 2 - Math.PI / 2 + offset;
+      place(n.icon, cx + Math.cos(angle) * radius, midY + Math.sin(angle) * radius, n.label, n.role);
     });
     for (let i = 0; i < built.length; i++) {
       for (let j = i + 1; j < built.length; j++) {
@@ -2430,28 +2584,40 @@ function buildPipeline(
       }
     }
   } else if (layout === "ring") {
-    const radius = Math.min(170, W / 5);
+    const midY = (TOP + H - BOT) / 2;
+    const radius = Math.min(170, W / 2 - 70, (H - TOP - BOT) / 2.6);
+    const offset = Math.PI / nodeCount;
     nodes.forEach((n, i) => {
-      const angle = (i / nodeCount) * Math.PI * 2 - Math.PI / 2;
-      const x = cx + Math.cos(angle) * radius;
-      const y = cy + Math.sin(angle) * radius;
-      place(n.icon, x, y, n.label, n.role);
+      const angle = (i / nodeCount) * Math.PI * 2 - Math.PI / 2 + offset;
+      place(n.icon, cx + Math.cos(angle) * radius, midY + Math.sin(angle) * radius, n.label, n.role);
     });
     for (let i = 0; i < built.length; i++) {
       const next = (i + 1) % built.length;
       link(built[i].entity, built[next].entity);
     }
   } else if (layout === "compare") {
+    /* Two sides, gently staggered so the pair fills the vertical band,
+       with a "VS" chip anchoring the middle of the comparison. */
     const left = nodes[0];
     const right = nodes[1] || nodes[0];
-    place(left.icon, cx - 180, cy, left.label, left.role);
-    place(right.icon, cx + 180, cy, right.label, right.role);
+    const offset = Math.min(200, W / 2 - 90);
+    const midY = (TOP + H - BOT) / 2;
+    const stagger = Math.min(46, (H - TOP - BOT) * 0.14);
+    const leftE = place(left.icon, cx - offset, midY - stagger, left.label, left.role);
+    const rightE = place(right.icon, cx + offset, midY + stagger, right.label, right.role);
+    link(leftE, rightE, { bidirectional: true });
+    const vs = new TextLabel(cx, midY, "VS", {
+      fontSize: 12, color: COLORS.accent, bg: "rgba(168,85,247,0.16)",
+      borderColor: "rgba(168,85,247,0.4)", padding: 8,
+    });
+    engine.addEntity(vs);
   } else if (layout === "triangle") {
-    const radius = Math.min(140, W / 6);
+    const midY = (TOP + H - BOT) / 2;
+    const radius = Math.min(140, W / 6, (H - TOP - BOT) / 3);
     const pts = [
-      { x: cx, y: cy - radius, n: nodes[0] },
-      { x: cx - radius, y: cy + radius * 0.6, n: nodes[1] || nodes[0] },
-      { x: cx + radius, y: cy + radius * 0.6, n: nodes[2] || nodes[0] },
+      { x: cx, y: midY - radius, n: nodes[0] },
+      { x: cx - radius, y: midY + radius * 0.6, n: nodes[1] || nodes[0] },
+      { x: cx + radius, y: midY + radius * 0.6, n: nodes[2] || nodes[0] },
     ];
     pts.forEach((p) => place(p.n.icon, p.x, p.y, p.n.label, p.n.role));
     for (let i = 0; i < 3; i++) {

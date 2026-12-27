@@ -33,6 +33,11 @@ export class AnimationEngine {
   lastTimestamp = 0;
   width = 0;
   height = 0;
+  /** Extra space reserved at the bottom of the canvas for overlaid UI
+   *  (step description + playback controls). Layouts must keep nodes above
+   *  this band so the overlay never covers the diagram. Set by the topic
+   *  page after mounting the engine. */
+  bottomInset = 0;
   onStepChange: ((index: number, step: AnimationStep) => void) | null = null;
   onComplete: (() => void) | null = null;
   bgParticles: { x: number; y: number; r: number; vx: number; vy: number; alpha: number }[] = [];
@@ -44,21 +49,43 @@ export class AnimationEngine {
     this._resize();
   }
   attachResize() {
-    const handler = () => this._resize();
+    let raf: number | null = null;
+    const handler = () => {
+      // Debounce: resize events fire in bursts; setting canvas.width clears
+      // the canvas, so we re-render a frame afterwards when paused, otherwise
+      // the canvas stays blank until the user presses play.
+      if (raf) cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        raf = null;
+        const changed = this._resize();
+        if (changed && !this.isPlaying && this.steps.length > 0) {
+          this.renderFrame();
+        }
+      });
+    };
     window.addEventListener("resize", handler);
-    return () => window.removeEventListener("resize", handler);
+    return () => {
+      window.removeEventListener("resize", handler);
+      if (raf) cancelAnimationFrame(raf);
+    };
   }
 
-  _resize() {
+  _resize(): boolean {
     const rect = this.canvas.parentElement!.getBoundingClientRect();
+    const w = Math.round(rect.width);
+    const h = Math.round(rect.height);
+    // Only touch the backing store when dimensions actually changed —
+    // assigning canvas.width ALWAYS clears the canvas, even to the same value.
+    if (w === this.width && h === this.height && this.canvas.width > 0) return false;
     const dpr = window.devicePixelRatio || 1;
-    this.width = rect.width;
-    this.height = rect.height;
-    this.canvas.width = rect.width * dpr;
-    this.canvas.height = rect.height * dpr;
-    this.canvas.style.width = rect.width + "px";
-    this.canvas.style.height = rect.height + "px";
+    this.width = w;
+    this.height = h;
+    this.canvas.width = Math.max(1, w * dpr);
+    this.canvas.height = Math.max(1, h * dpr);
+    this.canvas.style.width = w + "px";
+    this.canvas.style.height = h + "px";
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return true;
   }
 
   _createBgParticles(): { x: number; y: number; r: number; vx: number; vy: number; alpha: number }[] {
@@ -189,7 +216,7 @@ export class AnimationEngine {
     const h = this.height;
     ctx.fillStyle = "#0f0b1e";
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = "rgba(168,85,247,0.03)";
+    ctx.strokeStyle = "rgba(168,85,247,0.07)";
     ctx.lineWidth = 1;
     const gridSize = 40;
     for (let x = 0; x < w; x += gridSize) {

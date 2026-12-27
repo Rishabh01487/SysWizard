@@ -34,6 +34,7 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [model, setModel] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const seedSentRef = useRef("");
 
@@ -67,6 +68,7 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Request failed");
+      if (data.model && typeof data.model === "string") setModel(data.model);
       setMessages((m) => [...m, { role: "assistant", content: data.response }]);
     } catch (err) {
       setMessages((m) => [
@@ -94,7 +96,9 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
         </div>
         <div className="flex-1">
           <h3 className="text-white font-bold text-sm">Rishi — System Design AI</h3>
-          <p className="text-white/70 text-[11px]">Ask me anything about systems</p>
+          <p className="text-white/70 text-[11px] truncate">
+            {model ? `Powered by ${prettyModelName(model)}` : "Ask me anything about systems"}
+          </p>
         </div>
         <Button variant="ghost" size="icon" onClick={onClose} className="text-white hover:bg-white/15 h-8 w-8">
           <X className="w-4 h-4" />
@@ -177,4 +181,20 @@ function FormattedContent({ content }: { content: string }) {
     .replace(/`([^`]+)`/g, '<code style="font-family:monospace;background:rgba(0,0,0,0.15);padding:0.1rem 0.3rem;border-radius:3px;font-size:0.85em">$1</code>')
     .replace(/\n/g, "<br />");
   return <div dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+/** "z-ai/glm-5.3:free" → "GLM 5.3 (free)" for the header badge. */
+const MODEL_ACRONYMS = new Set(["glm", "gpt", "ai", "vl", "b"]);
+function prettyModelName(m: string): string {
+  if (m === "openrouter/free") return "OpenRouter free models";
+  const short = m.split("/").pop() ?? m;
+  const cleaned = short.replace(/:free$/, " (free)").replace(/[-_]/g, " ");
+  return cleaned
+    .split(" ")
+    .map((w) => {
+      const lw = w.toLowerCase();
+      if (MODEL_ACRONYMS.has(lw)) return lw.toUpperCase();
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    })
+    .join(" ");
 }

@@ -7,6 +7,7 @@ import { progressService } from "@/lib/auth";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { CheckCircle2 } from "lucide-react";
+import { ReportButtons } from "@/components/syswizard/ReportButtons";
 
 interface HomeViewProps {
   activeCategory: string;
@@ -60,10 +61,13 @@ export function HomeView({
           <p className="text-muted-foreground mt-3 text-base">
             Interactive animations · In-depth notes · Real-world patterns · AI Tutoring
           </p>
-          <div className="flex gap-3 mt-6">
+          <div className="flex flex-wrap items-center gap-3 mt-6">
             <StatCard num={TOTAL_TOPICS.toString()} label="Topics" />
             <StatCard num={completedCount.toString()} label="Completed" />
             <StatCard num={CATEGORIES.length.toString()} label="Categories" />
+            <div className="ml-auto">
+              <ReportButtons />
+            </div>
           </div>
         </div>
       </div>

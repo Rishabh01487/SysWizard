@@ -1,18 +1,23 @@
 /**
- * AI Client — lightweight wrapper for OpenAI-compatible chat completions.
+ * AI Client — multi-provider chat completions wrapper.
  *
- * Reads configuration from environment variables, making it fully portable
- * across hosting platforms (Vercel, Netlify, Railway, etc.) and compatible
- * with any OpenAI-compatible API endpoint.
+ * Provider chain (first configured wins):
+ *   1. OpenRouter        — set OPENROUTER_API_KEY (optional OPENROUTER_MODEL)
+ *   2. Custom endpoint   — set AI_BASE_URL + AI_API_KEY (OpenAI-compatible)
+ *   3. z-ai SDK fallback — works with no configuration (sandbox default)
  *
- * Required env vars:
- *   AI_BASE_URL — the API base URL (e.g. https://api.example.com/v1)
- *   AI_API_KEY  — the bearer token for authentication
+ * OpenRouter is OpenAI-compatible: https://openrouter.ai/api/v1
  *
- * Optional env vars (for endpoints that need extra context):
- *   AI_CHAT_ID  — conversation identifier forwarded as X-Chat-Id
- *   AI_USER_ID  — user identifier forwarded as X-User-Id
- *   AI_TOKEN    — session token forwarded as X-Token
+ * FREE models (no charge, verified against the live catalog):
+ *   "openrouter/free"                    — auto-router across all free models
+ *   "z-ai/glm-5.3:free"                  — 1M ctx, strong general model
+ *   "nvidia/nemotron-3.5-lightning:free" — 1M ctx, fast
+ *   "nvidia/nemotron-3-ultra-550b-a55b:free" — largest free MoE
+ *   "google/gemma-4-31b-it:free"         — solid Google open model
+ *
+ * The default is a FALLBACK CHAIN of free models: if one is rate-limited
+ * or briefly down, the next free model answers instead. Set
+ * OPENROUTER_MODEL to pin a specific model (still with free fallbacks).
  */
 
 interface ChatMessage {
@@ -23,8 +28,11 @@ interface ChatMessage {
 interface ChatCompletionOptions {
   model?: string;
   messages: ChatMessage[];
+  /** Chain-of-thought — only honored by providers that support it (z-ai). */
   thinking?: { type: "enabled" | "disabled" };
   temperature?: number;
+  /** Upper bound on tokens (OpenRouter). */
+  maxTokens?: number;
 }
 
 interface ChatCompletionResponse {
@@ -40,67 +48,184 @@ interface ChatCompletionResponse {
   };
 }
 
-interface AIConfig {
-  baseUrl: string;
-  apiKey: string;
-  chatId?: string;
-  userId?: string;
-  token?: string;
+export type ProviderId = "openrouter" | "custom" | "zai";
+
+/** Which provider would serve the next request (for status surfacing). */
+export function activeProvider(): ProviderId {
+  if (process.env.OPENROUTER_API_KEY) return "openrouter";
+  if (process.env.AI_BASE_URL && process.env.AI_API_KEY) return "custom";
+  return "zai";
 }
 
-function getConfig(): AIConfig {
-  const baseUrl = process.env.AI_BASE_URL?.replace(/\/$/, "");
-  const apiKey = process.env.AI_API_KEY;
-  if (!baseUrl || !apiKey) {
-    throw new Error(
-      "AI_BASE_URL and AI_API_KEY environment variables are required. " +
-        "Set them in your hosting platform's environment variables settings " +
-        "or in a local .env file for development.",
-    );
-  }
-  return {
-    baseUrl,
-    apiKey,
-    chatId: process.env.AI_CHAT_ID,
-    userId: process.env.AI_USER_ID,
-    token: process.env.AI_TOKEN,
-  };
+const OPENROUTER_BASE = "https://openrouter.ai/api/v1";
+
+/**
+ * Free-model fallback chain (all verified free on OpenRouter).
+ * "openrouter/free" is OpenRouter's auto-router that picks the best
+ * available free model per request — perfect default for a free key.
+ */
+const OPENROUTER_FREE_CHAIN = [
+  "openrouter/free",
+  "z-ai/glm-5.3:free",
+  "nvidia/nemotron-3.5-lightning:free",
+  "google/gemma-4-31b-it:free",
+];
+
+/** Requested model first (env or per-call), then the free fallbacks. */
+function openrouterModelChain(requested?: string): string[] {
+  const primary = (requested || process.env.OPENROUTER_MODEL || "").trim();
+  if (!primary) return [...OPENROUTER_FREE_CHAIN];
+  return [primary, ...OPENROUTER_FREE_CHAIN.filter((m) => m !== primary)];
+}
+
+/** Transient/model-level failures worth retrying on the next model. */
+function isRetryableOpenRouterError(msg: string): boolean {
+  return /\(429\)|\(5\d\d\)|rate.?limit|not found|no endpoints|quota|empty response|unavailable/i.test(
+    msg,
+  );
 }
 
 export async function createChatCompletion(
   opts: ChatCompletionOptions,
 ): Promise<ChatCompletionResponse> {
-  const config = getConfig();
-  const url = `${config.baseUrl}/chat/completions`;
+  const provider = activeProvider();
+  if (provider === "openrouter") return openrouterCompletion(opts);
+  if (provider === "custom") return customCompletion(opts);
+  return zaiCompletion(opts);
+}
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${config.apiKey}`,
-    "X-Z-AI-From": "Z",
+/* ────────────────────────── Provider 1 · OpenRouter ────────────────────────── */
+
+async function openrouterCompletion(
+  opts: ChatCompletionOptions,
+): Promise<ChatCompletionResponse> {
+  const apiKey = process.env.OPENROUTER_API_KEY as string;
+  const chain = openrouterModelChain(opts.model);
+  let lastError: unknown = null;
+
+  /* Try each model in the chain until one answers. Auth errors (401/403)
+     and bad requests (400) fail fast — only transient/model-level issues
+     (429 rate limits, 5xx, model not found, empty responses) fall through
+     to the next free model. */
+  for (const model of chain) {
+    try {
+      return await openrouterRequest(model, opts, apiKey);
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!isRetryableOpenRouterError(msg)) throw err;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("OpenRouter: all models failed");
+}
+
+async function openrouterRequest(
+  model: string,
+  opts: ChatCompletionOptions,
+  apiKey: string,
+): Promise<ChatCompletionResponse> {
+  const body: Record<string, unknown> = {
+    model,
+    messages: opts.messages, // OpenRouter understands the "system" role natively
+    temperature: opts.temperature ?? 0.7,
   };
+  if (opts.maxTokens) body.max_tokens = opts.maxTokens;
 
-  // Forward optional context headers if the endpoint requires them
-  if (config.chatId) headers["X-Chat-Id"] = config.chatId;
-  if (config.userId) headers["X-User-Id"] = config.userId;
-  if (config.token) headers["X-Token"] = config.token;
-
-  const response = await fetch(url, {
+  const res = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
     method: "POST",
-    headers,
-    body: JSON.stringify({
-      model: opts.model,
-      messages: opts.messages,
-      thinking: opts.thinking || { type: "disabled" },
-      temperature: opts.temperature,
-    }),
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      // Optional OpenRouter attribution headers (safe no-ops without IDs)
+      "HTTP-Referer": process.env.OPENROUTER_SITE_URL || "https://syswizard.app",
+      "X-Title": "SysWizard",
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(55_000),
   });
 
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
     throw new Error(
-      `AI request failed: ${response.status} ${response.statusText}${text ? ` — ${text.slice(0, 200)}` : ""}`,
+      `OpenRouter request failed (${res.status}): ${text.slice(0, 300)}`,
     );
   }
 
-  return (await response.json()) as ChatCompletionResponse;
+  const data = (await res.json()) as ChatCompletionResponse & {
+    error?: { message?: string };
+  };
+  if (data.error?.message) throw new Error(data.error.message);
+  if (!data.choices?.[0]?.message?.content) {
+    throw new Error("OpenRouter returned an empty response");
+  }
+  return data;
+}
+
+/* ────────────────────────── Provider 2 · Custom endpoint ────────────────────────── */
+
+async function customCompletion(
+  opts: ChatCompletionOptions,
+): Promise<ChatCompletionResponse> {
+  const baseUrl = process.env.AI_BASE_URL?.replace(/\/$/, "") as string;
+  const apiKey = process.env.AI_API_KEY as string;
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${apiKey}`,
+    "X-Z-AI-From": "Z",
+  };
+  if (process.env.AI_CHAT_ID) headers["X-Chat-Id"] = process.env.AI_CHAT_ID;
+  if (process.env.AI_USER_ID) headers["X-User-Id"] = process.env.AI_USER_ID;
+  if (process.env.AI_TOKEN) headers["X-Token"] = process.env.AI_TOKEN;
+
+  const body: Record<string, unknown> = {
+    model: opts.model || "glm-4.6",
+    // z-ai style endpoints expect the system prompt as the first assistant turn
+    messages: opts.messages.map((m) =>
+      m.role === "system" ? { role: "assistant", content: m.content } : m,
+    ),
+    temperature: opts.temperature ?? 0.7,
+  };
+  if (opts.thinking) body.thinking = opts.thinking;
+
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(55_000),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(
+      `AI request failed (${res.status}): ${text.slice(0, 300)}`,
+    );
+  }
+
+  const data = (await res.json()) as ChatCompletionResponse;
+  if (!data.choices?.[0]?.message?.content) {
+    throw new Error("AI returned an empty response");
+  }
+  return data;
+}
+
+/* ────────────────────────── Provider 3 · z-ai SDK ────────────────────────── */
+
+async function zaiCompletion(
+  opts: ChatCompletionOptions,
+): Promise<ChatCompletionResponse> {
+  const { default: ZAI } = await import("z-ai-web-dev-sdk");
+  const zai = await ZAI.create();
+
+  const completion = await zai.chat.completions.create({
+    // z-ai expects the system prompt as the first assistant turn
+    messages: opts.messages.map((m) =>
+      m.role === "system" ? { role: "assistant" as const, content: m.content } : m,
+    ),
+    thinking: { type: opts.thinking?.type === "enabled" ? "enabled" : "disabled" },
+  });
+
+  return completion as ChatCompletionResponse;
 }
