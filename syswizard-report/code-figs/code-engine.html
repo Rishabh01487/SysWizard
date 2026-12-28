@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #282c34; width: 1240px; }
+  .editor {
+    width: 1240px; background: #282c34; border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px #181a1f, 0 18px 50px rgba(0,0,0,.5);
+  }
+  .titlebar {
+    display: flex; align-items: center; gap: 10px;
+    background: #21252b; padding: 13px 18px;
+    border-bottom: 1px solid #181a1f;
+  }
+  .dot { width: 13px; height: 13px; border-radius: 50%; }
+  .dot.r { background: #ff5f57; } .dot.y { background: #febc2e; } .dot.g { background: #28c840; }
+  .fname {
+    flex: 1; text-align: center; color: #9da5b4; font: 500 15px "Segoe UI", system-ui, sans-serif;
+  }
+  .lang {
+    color: #abb2bf; background: #2c313a; border-radius: 5px; padding: 3px 9px;
+    font: 600 12px "Segoe UI", system-ui, sans-serif; letter-spacing: .5px;
+  }
+  .code { padding: 20px 24px 22px 0; overflow: hidden; }
+  .code pre { font: 400 16.5px/1.58 "JetBrains Mono","Fira Code",Consolas,monospace; }
+  .gutterrow { display: flex; }
+  .gutter {
+    user-select: none; text-align: right; padding: 20px 14px 22px 18px;
+    white-space: pre; flex: 0 0 auto;
+    color: #495162; font: 400 16.5px/1.58 "JetBrains Mono",Consolas,monospace;
+    background: #282c34; border-right: 1px solid #21252b;
+  }
+  .code { min-width: 0; }
+  .footer {
+    display: flex; justify-content: space-between; align-items: center;
+    background: #21252b; border-top: 1px solid #181a1f; padding: 8px 18px;
+    color: #5c6370; font: 500 12px "Segoe UI", system-ui, sans-serif;
+  }
+</style></head>
+<body>
+  <div class="editor">
+    <div class="titlebar">
+      <div style="display:flex;gap:8px">
+        <div class="dot r"></div><div class="dot y"></div><div class="dot g"></div>
+      </div>
+      <div class="fname">src/lib/engine/genericAnimation.ts</div>
+      <div class="lang">TypeScript</div>
+    </div>
+    <div class="gutterrow">
+      <div class="gutter">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38</div>
+      <div class="code" style="flex:1"><div class="highlight" style="background: #282C34"><pre style="line-height: 125%;"><span></span><span style="color: #7F848E">/* Explicit per-topic pipelines: every intermediate process is named */</span>
+<span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">PIPELINES</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">Record</span><span style="color: #56B6C2">&lt;</span><span style="color: #E5C07B">string</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">Pipeline</span><span style="color: #56B6C2">&gt;</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> {</span>
+<span style="color: #ABB2BF">  </span><span style="color: #98C379">&quot;http-rest-apis&quot;</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> {</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">layout</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;linear&quot;</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">nodes</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> [</span>
+<span style="color: #ABB2BF">      </span><span style="color: #E06C75">N</span><span style="color: #ABB2BF">(</span><span style="color: #98C379">&quot;client&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;Client App&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;calls endpoint&quot;</span><span style="color: #ABB2BF">),</span>
+<span style="color: #ABB2BF">      </span><span style="color: #E06C75">N</span><span style="color: #ABB2BF">(</span><span style="color: #98C379">&quot;loadbalancer&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;DNS&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;resolves host&quot;</span><span style="color: #ABB2BF">),</span>
+<span style="color: #ABB2BF">      </span><span style="color: #E06C75">N</span><span style="color: #ABB2BF">(</span><span style="color: #98C379">&quot;gateway&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;API Gateway&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;route + auth&quot;</span><span style="color: #ABB2BF">),</span>
+<span style="color: #ABB2BF">      </span><span style="color: #E06C75">N</span><span style="color: #ABB2BF">(</span><span style="color: #98C379">&quot;server&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;Controller&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;parses body&quot;</span><span style="color: #ABB2BF">),</span>
+<span style="color: #ABB2BF">      </span><span style="color: #E06C75">N</span><span style="color: #ABB2BF">(</span><span style="color: #98C379">&quot;server&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;Service Layer&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;business logic&quot;</span><span style="color: #ABB2BF">),</span>
+<span style="color: #ABB2BF">      </span><span style="color: #E06C75">N</span><span style="color: #ABB2BF">(</span><span style="color: #98C379">&quot;database&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;Database&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;persists&quot;</span><span style="color: #ABB2BF">),</span>
+<span style="color: #ABB2BF">      </span><span style="color: #E06C75">N</span><span style="color: #ABB2BF">(</span><span style="color: #98C379">&quot;cache&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;Cache&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;fast read&quot;</span><span style="color: #ABB2BF">),</span>
+<span style="color: #ABB2BF">    ],</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">edgeLabels</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> [</span><span style="color: #98C379">&quot;GET&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;route&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;validate&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;process&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;query&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #98C379">&quot;lookup&quot;</span><span style="color: #ABB2BF">],</span>
+<span style="color: #ABB2BF">  }, </span><span style="color: #7F848E">// ... ~150 hand-authored pipelines</span>
+<span style="color: #ABB2BF">};</span>
+
+<span style="color: #7F848E">/** Send a packet that traverses the chain hop-by-hop, so the viewer</span>
+<span style="color: #7F848E"> *  watches data ripple through every intermediate entity. */</span>
+<span style="color: #C678DD">function</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">sendMultiHopPacket</span><span style="color: #ABB2BF">(</span><span style="color: #E06C75">engine</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">AnimationEngine</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">nodes</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">BuiltNode</span><span style="color: #ABB2BF">[],</span>
+<span style="color: #ABB2BF">                            </span><span style="color: #E06C75">fromIdx</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">number</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">toIdx</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">number</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">opts</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> {}) {</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">lo</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">Math</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">min</span><span style="color: #ABB2BF">(</span><span style="color: #E06C75">fromIdx</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">toIdx</span><span style="color: #ABB2BF">), </span><span style="color: #E06C75">hi</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">Math</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">max</span><span style="color: #ABB2BF">(</span><span style="color: #E06C75">fromIdx</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">toIdx</span><span style="color: #ABB2BF">);</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">let</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">current</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">lo</span><span style="color: #ABB2BF">;</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">sendNext</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> () =&gt; {</span>
+<span style="color: #ABB2BF">    </span><span style="color: #C678DD">if</span><span style="color: #ABB2BF"> (</span><span style="color: #E06C75">current</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">&gt;=</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">hi</span><span style="color: #ABB2BF">) </span><span style="color: #C678DD">return</span><span style="color: #ABB2BF">;</span>
+<span style="color: #ABB2BF">    </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">packet</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">new</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">DataPacket</span><span style="color: #ABB2BF">(</span><span style="color: #E06C75">nodes</span><span style="color: #ABB2BF">[</span><span style="color: #E06C75">current</span><span style="color: #ABB2BF">].</span><span style="color: #E06C75">entity</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">                                  </span><span style="color: #E06C75">nodes</span><span style="color: #ABB2BF">[</span><span style="color: #E06C75">current</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">+</span><span style="color: #ABB2BF"> </span><span style="color: #D19A66">1</span><span style="color: #ABB2BF">].</span><span style="color: #E06C75">entity</span><span style="color: #ABB2BF">, {</span>
+<span style="color: #ABB2BF">      </span><span style="color: #E06C75">color</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">opts.color</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">||</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">COLORS</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">accent</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">      </span><span style="color: #E06C75">label</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">current</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">===</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">lo</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">?</span><span style="color: #ABB2BF"> (</span><span style="color: #E06C75">opts</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">label</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">||</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;&quot;</span><span style="color: #ABB2BF">) </span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;&quot;</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">    });</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">packet</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">onArrive</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> () =&gt; {</span>
+<span style="color: #ABB2BF">      </span><span style="color: #E06C75">current</span><span style="color: #56B6C2">++</span><span style="color: #ABB2BF">;</span>
+<span style="color: #ABB2BF">      </span><span style="color: #C678DD">if</span><span style="color: #ABB2BF"> (</span><span style="color: #E06C75">current</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">&lt;</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">hi</span><span style="color: #ABB2BF">) </span><span style="color: #E06C75">sendNext</span><span style="color: #ABB2BF">(); </span><span style="color: #7F848E">// chain the next hop on arrival</span>
+<span style="color: #ABB2BF">    };</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">engine</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">addParticle</span><span style="color: #ABB2BF">(</span><span style="color: #E06C75">packet</span><span style="color: #ABB2BF">);</span>
+<span style="color: #ABB2BF">  };</span>
+<span style="color: #ABB2BF">  </span><span style="color: #E06C75">sendNext</span><span style="color: #ABB2BF">();</span>
+<span style="color: #ABB2BF">}</span>
+</pre></div>
+</div>
+    </div>
+    <div class="footer"><span>SysWizard — Multi-Hop Packet Animation Engine</span><span>38 lines</span></div>
+  </div>
+</body></html>

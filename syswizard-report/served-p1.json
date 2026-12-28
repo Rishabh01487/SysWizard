@@ -1,0 +1,28 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+        "content": "1) Yes — title, \"BACHELOR OF TECHNOLOGY\", KCC logo emblem, university emblem, \"Dr A P J ABDUL KALAM TECHNICAL UNIVERSITY, LUCKNOW\", and SESSION (2025-2026) all present.\n2) Yes, on the same page — \"Submitted By\" lists 4 members with roll numbers (Rishabh Gupta, Esha, Shreya, Anshu Singh Yadav), and \"Under The Supervision of: Dr. Balak Ram (Assistant Professor)\".\n3) Yes — footer shows Roman numeral \"I\".\n4) No overflow/clipping; layout fits cleanly within the border, though spacing between the supervision heading and name is slightly uneven (minor).",
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1798317385,
+  "id": "202612270436228c4bdd1d27d349a1",
+  "model": "glm-5.3-flash",
+  "object": "chat.completion",
+  "request_id": "202612270436228c4bdd1d27d349a1",
+  "usage": {
+    "completion_tokens": 154,
+    "completion_tokens_details": {
+      "reasoning_tokens": 1
+    },
+    "prompt_tokens": 911,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "total_tokens": 1065
+  }
+}

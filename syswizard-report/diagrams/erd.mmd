@@ -1,0 +1,33 @@
+erDiagram
+    USER ||--o{ SESSION : "signs in as"
+    USER ||--o{ PROGRESS : "accumulates"
+    PROGRESS }o--o{ TOPIC : "marks complete"
+    CATEGORY ||--|{ TOPIC : "groups into library"
+
+    USER {
+        string name
+        string email UK
+        string password "local device only"
+    }
+    SESSION {
+        string userEmail FK
+        string signedInAt
+    }
+    PROGRESS {
+        string userEmail FK
+        string completedIds "set of topic ids"
+        string timestamps
+    }
+    TOPIC {
+        string id PK
+        string title
+        string level "beginner to advanced"
+        string steps "10-step narrative"
+    }
+    CATEGORY {
+        string id PK
+        string name
+        string icon
+        string level
+        string topics "206 total across 13"
+    }

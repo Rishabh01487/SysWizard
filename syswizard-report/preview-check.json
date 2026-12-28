@@ -1,0 +1,29 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+        "content": "**No.**\n\nThe visible portion of the PDF page shows only the top of the cover page: the KCC Institute of Technology and Management (Greater Noida) logo, followed by the start of the heading \"A Project/Dissertation Final Report On\". The page is cut off at that point by the viewer frame, so no \"Submitted By / Under The Supervision of\" table with group members and roll numbers is visible in this screenshot — only the title/university logo content can be confirmed.",
+        "reasoning_content": "Only top of cover page visible; no submitted-by table visible.",
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1798317373,
+  "id": "20261227043611ab1cb1ca2f7142ca",
+  "model": "glm-5.3-flash",
+  "object": "chat.completion",
+  "request_id": "20261227043611ab1cb1ca2f7142ca",
+  "usage": {
+    "completion_tokens": 117,
+    "completion_tokens_details": {
+      "reasoning_tokens": 14
+    },
+    "prompt_tokens": 1055,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "total_tokens": 1172
+  }
+}

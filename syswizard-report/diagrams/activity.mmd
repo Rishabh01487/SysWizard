@@ -1,0 +1,30 @@
+flowchart TD
+    S(["Start"]):::st
+    B["Browse or Search Topics"]
+    O["Open Topic & Watch 10-Step Animation"]
+    N["Study Notes & Code Tabs"]
+    Q{"Questions?"}:::dec
+    T["Ask Rishi AI Tutor (topic context)"]:::hl
+    M{"Mark<br/>complete?"}:::dec
+    P["Progress ring & counters update"]
+    B2{"Practice?"}:::dec
+    PR["Game Arena — 3 mini-games<br/>or Design Generator"]
+    E(["End Session"]):::st
+
+    S --> B
+    B --> O
+    O --> N
+    N --> Q
+    Q -->|"yes"| T
+    T --> N
+    Q -->|"no"| M
+    M -->|"yes"| P
+    M -->|"no"| B2
+    P --> B2
+    B2 -->|"games / design"| PR
+    PR --> B
+    B2 -->|"done"| E
+
+    classDef st fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef dec fill:#cffafe,stroke:#0e7490,stroke-width:2px,color:#164e63
+    classDef hl fill:#ede9fe,stroke:#7c3aed,stroke-width:2.5px,color:#1e1b4b

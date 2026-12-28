@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #282c34; width: 1240px; }
+  .editor {
+    width: 1240px; background: #282c34; border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px #181a1f, 0 18px 50px rgba(0,0,0,.5);
+  }
+  .titlebar {
+    display: flex; align-items: center; gap: 10px;
+    background: #21252b; padding: 13px 18px;
+    border-bottom: 1px solid #181a1f;
+  }
+  .dot { width: 13px; height: 13px; border-radius: 50%; }
+  .dot.r { background: #ff5f57; } .dot.y { background: #febc2e; } .dot.g { background: #28c840; }
+  .fname {
+    flex: 1; text-align: center; color: #9da5b4; font: 500 15px "Segoe UI", system-ui, sans-serif;
+  }
+  .lang {
+    color: #abb2bf; background: #2c313a; border-radius: 5px; padding: 3px 9px;
+    font: 600 12px "Segoe UI", system-ui, sans-serif; letter-spacing: .5px;
+  }
+  .code { padding: 20px 24px 22px 0; overflow: hidden; }
+  .code pre { font: 400 17px/1.62 "JetBrains Mono","Fira Code",Consolas,monospace; }
+  .gutterrow { display: flex; }
+  .gutter {
+    user-select: none; text-align: right; padding: 20px 14px 22px 18px;
+    white-space: pre; flex: 0 0 auto;
+    color: #495162; font: 400 17px/1.62 "JetBrains Mono",Consolas,monospace;
+    background: #282c34; border-right: 1px solid #21252b;
+  }
+  .code { min-width: 0; }
+  .footer {
+    display: flex; justify-content: space-between; align-items: center;
+    background: #21252b; border-top: 1px solid #181a1f; padding: 8px 18px;
+    color: #5c6370; font: 500 12px "Segoe UI", system-ui, sans-serif;
+  }
+</style></head>
+<body>
+  <div class="editor">
+    <div class="titlebar">
+      <div style="display:flex;gap:8px">
+        <div class="dot r"></div><div class="dot y"></div><div class="dot g"></div>
+      </div>
+      <div class="fname">src/lib/topics/index.ts</div>
+      <div class="lang">TypeScript</div>
+    </div>
+    <div class="gutterrow">
+      <div class="gutter">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36</div>
+      <div class="code" style="flex:1"><div class="highlight" style="background: #282C34"><pre style="line-height: 125%;"><span></span><span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">FUNDAMENTALS</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./fundamentals&quot;</span><span style="color: #ABB2BF">;</span>
+<span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">CORE_INFRA</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./coreInfra&quot;</span><span style="color: #ABB2BF">;</span>
+<span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">COMMUNICATION</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./communication&quot;</span><span style="color: #ABB2BF">;</span>
+<span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">SECURITY</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">PERFORMANCE</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./securityPerformance&quot;</span><span style="color: #ABB2BF">;</span>
+<span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">DISTRIBUTED</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./distributed&quot;</span><span style="color: #ABB2BF">;</span>
+<span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">PATTERNS</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./patterns&quot;</span><span style="color: #ABB2BF">;</span>
+<span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">DATA_STORAGE</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./dataStorage&quot;</span><span style="color: #ABB2BF">;</span>
+<span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">REAL_WORLD</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./realWorld&quot;</span><span style="color: #ABB2BF">;</span>
+<span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">ALGORITHMS</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./algorithms&quot;</span><span style="color: #ABB2BF">;</span>
+<span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">EXPANDED</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./expanded&quot;</span><span style="color: #ABB2BF">;</span>
+<span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">FULLSTACK</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./fullstack&quot;</span><span style="color: #ABB2BF">;</span>
+<span style="color: #C678DD">import</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">SOFTWARE_ENG</span><span style="color: #ABB2BF"> } </span><span style="color: #C678DD">from</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;./softwareEng&quot;</span><span style="color: #ABB2BF">;</span>
+
+<span style="color: #7F848E">/* 13 category modules composed into the topic registry */</span>
+<span style="color: #C678DD">export</span><span style="color: #ABB2BF"> </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">CATEGORIES</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">Category</span><span style="color: #ABB2BF">[] </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> [</span>
+<span style="color: #ABB2BF">  </span><span style="color: #E06C75">FUNDAMENTALS</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">CORE_INFRA</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">COMMUNICATION</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">SECURITY</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">DISTRIBUTED</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">  </span><span style="color: #E06C75">PATTERNS</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">DATA_STORAGE</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">PERFORMANCE</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">REAL_WORLD</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">ALGORITHMS</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">  </span><span style="color: #E06C75">EXPANDED</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">FULLSTACK</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">SOFTWARE_ENG</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">];</span>
+
+<span style="color: #7F848E">/** Flat list of all topics with their category info attached */</span>
+<span style="color: #C678DD">export</span><span style="color: #ABB2BF"> </span><span style="color: #C678DD">function</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">getAllTopics</span><span style="color: #ABB2BF">()</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">FlatTopic</span><span style="color: #ABB2BF">[] {</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">all</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">FlatTopic</span><span style="color: #ABB2BF">[] </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> [];</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">for</span><span style="color: #ABB2BF"> (</span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">cat</span><span style="color: #ABB2BF"> </span><span style="color: #C678DD">of</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">CATEGORIES</span><span style="color: #ABB2BF">) {</span>
+<span style="color: #ABB2BF">    </span><span style="color: #C678DD">for</span><span style="color: #ABB2BF"> (</span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">topic</span><span style="color: #ABB2BF"> </span><span style="color: #C678DD">of</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">cat</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">topics</span><span style="color: #ABB2BF">) {</span>
+<span style="color: #ABB2BF">      </span><span style="color: #E06C75">all</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">push</span><span style="color: #ABB2BF">({</span>
+<span style="color: #ABB2BF">        ...</span><span style="color: #E06C75">topic</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">        </span><span style="color: #E06C75">category</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">cat.id</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">        </span><span style="color: #E06C75">categoryName</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">cat.name</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">        </span><span style="color: #E06C75">categoryIcon</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">cat.icon</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">        </span><span style="color: #E06C75">level</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">cat.level</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">      });</span>
+<span style="color: #ABB2BF">    }</span>
+<span style="color: #ABB2BF">  }</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">return</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">all</span><span style="color: #ABB2BF">; </span><span style="color: #7F848E">// 206 topics across 13 categories</span>
+<span style="color: #ABB2BF">}</span>
+</pre></div>
+</div>
+    </div>
+    <div class="footer"><span>SysWizard — Topic Registry Module Setup</span><span>36 lines</span></div>
+  </div>
+</body></html>

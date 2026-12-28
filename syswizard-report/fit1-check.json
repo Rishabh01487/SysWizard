@@ -1,0 +1,28 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+        "content": "**1) Cover elements & table:** Yes — title, \"BACHELOR OF TECHNOLOGY,\" KCC logo, AKTU emblem, university name, session (2025-2026) all present. The Submitted By / Under The Supervision of table is present with 4 group members (Rishabh Gupta, Esha, Shreya, Anshu Singh Yadav) and supervisor Dr. Balak Ram. ✅\n\n**2) Layout balance:** Content ends just above the page number \"I\" — no collision, though the page is fairly dense and the bottom margin is tight. Acceptable. ✅\n\n**3) Emblems:** Both images visible and reasonably sized (KCC logo top, AKTU emblem centered). ✅\n\n**4) Text issues:** No clipping or overlap. Minor issues: \"Submitted By :\" has an awkward space before the colon; \"Group Members' Names\" followed by a lone \":\" looks slightly odd; \"Under The Supervision of :\" also has a stray colon on its own line. Otherwise clean. ✅",
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1798317002,
+  "id": "20261227042957614ba4c95499493f",
+  "model": "glm-5.3-flash",
+  "object": "chat.completion",
+  "request_id": "20261227042957614ba4c95499493f",
+  "usage": {
+    "completion_tokens": 221,
+    "completion_tokens_details": {
+      "reasoning_tokens": 1
+    },
+    "prompt_tokens": 934,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "total_tokens": 1155
+  }
+}

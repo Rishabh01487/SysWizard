@@ -1,0 +1,32 @@
+flowchart LR
+    G(["Guest"]):::actor
+    L(["Learner"]):::actor
+
+    subgraph SYS["SysWizard Platform"]
+        direction TB
+        uc1(["Sign Up / Log In"])
+        uc2(["Browse, Search & Filter Topics"])
+        uc3(["Open Topic Detail"])
+        uc4(["Watch 10-Step Animation"])
+        uc5(["Control Playback: play · pause · step · speed"]):::alt
+        uc6(["Read Notes, Code & Real-World Uses"]):::alt
+        uc7(["Ask Rishi — Topic-Aware AI Tutor"]):::hl
+        uc8(["Mark Topic Complete (progress ring)"]):::alt
+        uc9(["Play Mini-Games (Game Arena)"])
+        uc10(["Generate System Designs"])
+        uc1 ~~~ uc2 ~~~ uc3 ~~~ uc4 ~~~ uc5 ~~~ uc6 ~~~ uc7 ~~~ uc8 ~~~ uc9 ~~~ uc10
+        uc4 -.->|"«include»"| uc5
+        uc3 -.->|"«include»"| uc6
+        uc8 -.->|"«extend»"| uc4
+        uc7 -.->|"topic context"| uc3
+        uc9 -.->|"«extend»"| uc8
+        uc10 -.->|"«extend»"| uc8
+    end
+
+    G ==>|"signs up"| SYS
+    L ==>|"studies & practices"| SYS
+
+    classDef actor fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef hl fill:#cffafe,stroke:#0e7490,stroke-width:2px,color:#164e63
+    classDef alt fill:#ffffff,stroke:#a78bfa,color:#1e1b4b
+    style SYS fill:#f5f3ff,stroke:#a78bfa,stroke-width:2px

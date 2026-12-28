@@ -1,0 +1,27 @@
+flowchart TD
+    A(["Topic Selected"]):::st
+    B{"Explicit pipeline<br/>in registry?"}:::dec
+    C["Load hand-authored pipeline — 5–9 named real entities"]
+    D["Derive default pipeline from how-it-works steps"]
+    E["Layout Builder — 8 patterns (linear · tree · ring · mesh · triangle)<br/>placing typed entities & connections: client · DNS · gateway · server · DB · cache"]
+    G["Step Builder — 10-step narrative with concepts & trade-offs"]
+    H["Render Loop — requestAnimationFrame @ 60 fps"]:::hl
+    I["Active stage highlighted on canvas"]
+    J["Multi-hop packets ripple through every hop"]
+    K(["Learner watches a request traverse the whole system"]):::st
+
+    A --> B
+    B -->|"yes — ~150 topics"| C
+    B -->|"no"| D
+    C --> E
+    D --> E
+    E --> G
+    G --> H
+    H --> I
+    H --> J
+    I --> K
+    J --> K
+
+    classDef st fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef dec fill:#cffafe,stroke:#0e7490,stroke-width:2px,color:#164e63
+    classDef hl fill:#ede9fe,stroke:#7c3aed,stroke-width:2.5px,color:#1e1b4b

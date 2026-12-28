@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #282c34; width: 1240px; }
+  .editor {
+    width: 1240px; background: #282c34; border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px #181a1f, 0 18px 50px rgba(0,0,0,.5);
+  }
+  .titlebar {
+    display: flex; align-items: center; gap: 10px;
+    background: #21252b; padding: 13px 18px;
+    border-bottom: 1px solid #181a1f;
+  }
+  .dot { width: 13px; height: 13px; border-radius: 50%; }
+  .dot.r { background: #ff5f57; } .dot.y { background: #febc2e; } .dot.g { background: #28c840; }
+  .fname {
+    flex: 1; text-align: center; color: #9da5b4; font: 500 15px "Segoe UI", system-ui, sans-serif;
+  }
+  .lang {
+    color: #abb2bf; background: #2c313a; border-radius: 5px; padding: 3px 9px;
+    font: 600 12px "Segoe UI", system-ui, sans-serif; letter-spacing: .5px;
+  }
+  .code { padding: 20px 24px 22px 0; overflow: hidden; }
+  .code pre { font: 400 16.5px/1.58 "JetBrains Mono","Fira Code",Consolas,monospace; }
+  .gutterrow { display: flex; }
+  .gutter {
+    user-select: none; text-align: right; padding: 20px 14px 22px 18px;
+    white-space: pre; flex: 0 0 auto;
+    color: #495162; font: 400 16.5px/1.58 "JetBrains Mono",Consolas,monospace;
+    background: #282c34; border-right: 1px solid #21252b;
+  }
+  .code { min-width: 0; }
+  .footer {
+    display: flex; justify-content: space-between; align-items: center;
+    background: #21252b; border-top: 1px solid #181a1f; padding: 8px 18px;
+    color: #5c6370; font: 500 12px "Segoe UI", system-ui, sans-serif;
+  }
+</style></head>
+<body>
+  <div class="editor">
+    <div class="titlebar">
+      <div style="display:flex;gap:8px">
+        <div class="dot r"></div><div class="dot y"></div><div class="dot g"></div>
+      </div>
+      <div class="fname">src/app/api/ai/route.ts</div>
+      <div class="lang">TypeScript</div>
+    </div>
+    <div class="gutterrow">
+      <div class="gutter">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36</div>
+      <div class="code" style="flex:1"><div class="highlight" style="background: #282C34"><pre style="line-height: 125%;"><span></span><span style="color: #C678DD">export</span><span style="color: #ABB2BF"> </span><span style="color: #C678DD">async</span><span style="color: #ABB2BF"> </span><span style="color: #C678DD">function</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">POST</span><span style="color: #ABB2BF">(</span><span style="color: #E06C75">req</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">NextRequest</span><span style="color: #ABB2BF">) {</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> { </span><span style="color: #E06C75">messages</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">topic</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">fast</span><span style="color: #ABB2BF"> } </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> (</span><span style="color: #C678DD">await</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">req</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">json</span><span style="color: #ABB2BF">()) </span><span style="color: #C678DD">as</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">ChatRequestBody</span><span style="color: #ABB2BF">;</span>
+
+<span style="color: #ABB2BF">  </span><span style="color: #7F848E">/* Topic-aware context appended to the system prompt */</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">systemContent</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">topic</span>
+<span style="color: #ABB2BF">    </span><span style="color: #56B6C2">?</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">`${</span><span style="color: #E06C75">SYSTEM_PROMPT</span><span style="color: #98C379">}\n\n## Current topic context\n`</span>
+<span style="color: #ABB2BF">      </span><span style="color: #56B6C2">+</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">`The user is viewing the **${</span><span style="color: #E06C75">topic</span><span style="color: #98C379">}** topic.`</span>
+<span style="color: #ABB2BF">    </span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">SYSTEM_PROMPT</span><span style="color: #ABB2BF">;</span>
+
+<span style="color: #ABB2BF">  </span><span style="color: #7F848E">/* Keep the last 16 messages for multi-turn context */</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">allMessages</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> [</span>
+<span style="color: #ABB2BF">    { </span><span style="color: #E06C75">role</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;system&quot;</span><span style="color: #ABB2BF">, </span><span style="color: #E06C75">content</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">systemContent</span><span style="color: #ABB2BF"> },</span>
+<span style="color: #ABB2BF">    ...</span><span style="color: #E06C75">messages</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">slice</span><span style="color: #ABB2BF">(</span><span style="color: #56B6C2">-</span><span style="color: #D19A66">16</span><span style="color: #ABB2BF">),</span>
+<span style="color: #ABB2BF">  ];</span>
+
+<span style="color: #ABB2BF">  </span><span style="color: #7F848E">/* Adaptive reasoning: quick questions skip chain-of-thought */</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">isQuick</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">fast</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">===</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">true</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">||</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">lastText</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">length</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">&lt;</span><span style="color: #ABB2BF"> </span><span style="color: #D19A66">60</span>
+<span style="color: #ABB2BF">    </span><span style="color: #56B6C2">||</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">/^(hi|hey|hello|thanks|ok)\b/</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">test</span><span style="color: #ABB2BF">(</span><span style="color: #E06C75">lastText</span><span style="color: #ABB2BF">);</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">isArchitectural</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span>
+<span style="color: #ABB2BF">    </span><span style="color: #98C379">/\b(design|architecture|trade-?off|compare|scale|bottleneck)\b/</span>
+<span style="color: #ABB2BF">      .</span><span style="color: #E06C75">test</span><span style="color: #ABB2BF">(</span><span style="color: #E06C75">lastText</span><span style="color: #ABB2BF">);</span>
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">wantThinking</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">!</span><span style="color: #E06C75">isQuick</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">&amp;&amp;</span><span style="color: #ABB2BF"> (</span><span style="color: #E06C75">isArchitectural</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">||</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">lastText</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">length</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">&gt;</span><span style="color: #ABB2BF"> </span><span style="color: #D19A66">120</span><span style="color: #ABB2BF">);</span>
+
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">const</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">completion</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">=</span><span style="color: #ABB2BF"> </span><span style="color: #C678DD">await</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">createChatCompletion</span><span style="color: #ABB2BF">({</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">messages</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">allMessages</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">thinking</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> { </span><span style="color: #C678DD">type</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">wantThinking</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">?</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;enabled&quot;</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;disabled&quot;</span><span style="color: #ABB2BF"> },</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">temperature</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">0.7</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">  });</span>
+
+<span style="color: #ABB2BF">  </span><span style="color: #C678DD">return</span><span style="color: #ABB2BF"> </span><span style="color: #E06C75">NextResponse</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">json</span><span style="color: #ABB2BF">({</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">response</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">completion.choices</span><span style="color: #ABB2BF">[</span><span style="color: #D19A66">0</span><span style="color: #ABB2BF">]</span><span style="color: #56B6C2">?</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">message</span><span style="color: #56B6C2">?</span><span style="color: #ABB2BF">.</span><span style="color: #E06C75">content</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">model</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">completion.model</span><span style="color: #ABB2BF"> </span><span style="color: #56B6C2">||</span><span style="color: #ABB2BF"> </span><span style="color: #98C379">&quot;tutor&quot;</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">thinking</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">wantThinking</span><span style="color: #ABB2BF">,</span>
+<span style="color: #ABB2BF">    </span><span style="color: #E06C75">provider</span><span style="color: #56B6C2">:</span><span style="color: #ABB2BF"> </span><span style="color: #E5C07B">activeProvider</span><span style="color: #ABB2BF">(),</span>
+<span style="color: #ABB2BF">  });</span>
+<span style="color: #ABB2BF">}</span>
+</pre></div>
+</div>
+    </div>
+    <div class="footer"><span>SysWizard — AI Tutor API Endpoint</span><span>36 lines</span></div>
+  </div>
+</body></html>

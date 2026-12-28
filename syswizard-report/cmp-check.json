@@ -1,0 +1,28 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+        "content": "# Page-by-Page Comparison\n\n**Page 1 (Cover): ✅ Match**\n- Both have: KCC logo, \"A Project/Dissertation Final Report On [title]\", submission statement, \"BACHELOR OF TECHNOLOGY\", university seal, AKTU Lucknow, session year, page number \"i\".\n- Only minor differences: title filled in (\"SysWizard...\"), session updated to (2025-2026). No structural issues.\n\n**Page 2 (Submitted By / Supervisor): ✅ Match**\n- Both have the two-column layout: \"Submitted By: Group Members' Names\" (left) and \"Under The Supervision of\" (right), page number \"ii\".\n- Right page correctly fills in 4 student names/roll numbers and supervisor (Dr. Balak Ram, Assistant Professor). Minor cosmetic difference: colon under \"Under The Supervision of\" is dropped on the guide name lines, but structure is the same.\n\n**Page 3 (Acknowledgement): ✅ Match**\n- Same heading, same paragraph structure (guide thanks, KCC Institute thanks, resources, classmates/family), page \"iii\". Placeholders replaced with actual names only.\n\n**Page 4 (Declaration): ✅ Match**\n- Same structure: declaration paragraph, Date, Place, Group Member names list, certification statement, page \"iv\".\n- Minor differences: \"Group Member name\" becomes \"Group Members' Names\"; date/place filled in (28/12/2026, Greater Noida). No structural deviations.\n\n**Page 5 (Table of Content): ✅ Match**\n- Same table format: S. No. / Section / Page No. columns, same 6 rows (Introduction, Literature Review & Existing System, System Analysis, Modules/Functionality/Work Progress Status, Conclusion and Future Scope, References), page \"v\".\n- Only page-number ranges updated to reflect actual content.\n\n# Overall Verdict\n**All 5 pages follow the template's structure correctly.** No content is on the wrong page, no sections are missing, and no pages are merged. The filled report is a faithful, properly populated version of the template — differences are limited to placeholder text being replaced with real values and updated page ranges in the Table of Content.",
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1798307497,
+  "id": "20261227015129b34309b196a345d3",
+  "model": "glm-5.3-flash",
+  "object": "chat.completion",
+  "request_id": "20261227015129b34309b196a345d3",
+  "usage": {
+    "completion_tokens": 463,
+    "completion_tokens_details": {
+      "reasoning_tokens": 1
+    },
+    "prompt_tokens": 3231,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "total_tokens": 3694
+  }
+}

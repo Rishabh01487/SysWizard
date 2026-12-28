@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    @page { size: 794px 1123px; margin: 0; }
+    :root {
+      --c-bg: #0a1628;        /* deep blue night sky */
+      --c-accent: #4da8da;    /* luminous bright blue */
+      --c-text: #e8f0f8;      /* cool white */
+      --c-muted: #7a9bb8;     /* blue-gray */
+      --c-glow: #2d7ab3;      /* mid-blue glow */
+    }
+    html, body {
+      margin: 0; padding: 0;
+      width: 794px; height: 1123px;
+      background: var(--c-bg);
+      color: var(--c-text);
+      font-family: 'Inter', 'Helvetica Neue', sans-serif;
+    }
+    @media screen {
+      html { height: auto; display: flex; justify-content: center; min-height: 100vh; background: var(--c-bg); }
+      body { transform-origin: top center; scale: min(1, calc(100vw / 794), calc(100vh / 1123)); margin: 0 auto; box-shadow: 0 0 60px rgba(0,0,0,0.45); }
+    }
+    .cover {
+      width: 794px; height: 1123px;
+      position: relative;
+      border: none; outline: none; box-shadow: none;
+    }
+    /* Layer 1 - background glows (clipped) */
+    .bg-layer {
+      position: absolute; inset: 0;
+      overflow: hidden;
+      z-index: 1;
+    }
+    .glow-a {
+      position: absolute; left: -180px; top: -160px;
+      width: 560px; height: 560px;
+      background: radial-gradient(circle, rgba(45, 122, 179, 0.08) 0%, rgba(45, 122, 179, 0) 70%);
+    }
+    .glow-b {
+      position: absolute; right: -200px; bottom: -180px;
+      width: 640px; height: 640px;
+      background: radial-gradient(circle, rgba(45, 122, 179, 0.07) 0%, rgba(45, 122, 179, 0) 70%);
+    }
+    /* Layer 2 - luminous rectangular frame */
+    .frame {
+      position: absolute;
+      left: 60px; right: 60px; top: 80px; bottom: 80px;
+      border: 2px solid var(--c-accent);
+      z-index: 2;
+    }
+    /* Layer 3 - content */
+    .content {
+      position: absolute; inset: 0;
+      z-index: 3;
+    }
+    .kicker {
+      position: absolute; left: 110px; top: 135px;
+      font-size: 11pt; font-weight: 300;
+      color: var(--c-accent);
+      letter-spacing: 5px;
+      text-transform: uppercase;
+      font-family: 'Inter', 'Helvetica Neue', sans-serif;
+    }
+    .title {
+      position: absolute; left: 110px; top: 236px;
+      font-size: 50pt; font-weight: 900;
+      line-height: 1.15;
+      font-family: 'Playfair Display', Georgia, serif;
+      color: var(--c-text);
+      max-width: 580px;
+      text-shadow: 0 0 24px rgba(77, 168, 218, 0.25);
+    }
+    .summary {
+      position: absolute; left: 110px; top: 505px;
+      font-size: 14pt; font-weight: 300;
+      line-height: 1.7;
+      color: var(--c-muted);
+      max-width: 540px;
+    }
+    .team-label, .guide-label {
+      font-size: 10pt; font-weight: 500;
+      color: var(--c-accent);
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      font-family: 'Inter', 'Helvetica Neue', sans-serif;
+    }
+    .bottom-block {
+      position: absolute; left: 110px; top: 700px;
+      width: 470px;
+    }
+    .team-label { margin: 0 0 10px 0; }
+    .trow {
+      display: flex; justify-content: space-between; align-items: baseline;
+      padding: 6px 0;
+      font-size: 12.5pt; font-weight: 400;
+      color: var(--c-text);
+    }
+    .trow .rnum {
+      color: var(--c-muted);
+      font-size: 10.5pt;
+      font-weight: 400;
+      letter-spacing: 1.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .org-sub {
+      margin: 10px 0 0 0;
+      font-size: 10pt; font-weight: 400;
+      color: var(--c-muted);
+      letter-spacing: 0.5px;
+    }
+    .guide-label { margin: 26px 0 7px 0; }
+    .guide-name {
+      font-size: 16pt; font-weight: 600;
+      color: var(--c-text);
+    }
+    .date {
+      position: absolute; left: 110px; top: 975px;
+      font-size: 10pt; font-weight: 400;
+      color: var(--c-muted);
+      letter-spacing: 3px;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+  <div class="cover">
+    <div class="bg-layer">
+      <div class="glow-a"></div>
+      <div class="glow-b"></div>
+    </div>
+    <div class="frame"></div>
+    <div class="content">
+      <div class="kicker">Complete Engineering Project Report</div>
+      <div class="title">SysWizard v2<br>Project Report</div>
+      <div class="summary">
+        SysWizard was rebuilt from the ground up as a production-grade
+        Next.js 16 platform &mdash; expanding from 64 topics with basic
+        two-entity animations to 206 topics across 13 categories with
+        multi-stage animated pipelines and a vendor-neutral AI tutor.
+      </div>
+      <div class="bottom-block">
+        <div class="team-label">Project Team</div>
+        <div class="team">
+          <div class="trow"><span>Rishabh Gupta</span><span class="rnum">Team Lead</span></div>
+          <div class="trow"><span>Esha</span><span class="rnum">2304921640042</span></div>
+          <div class="trow"><span>Shreya</span><span class="rnum">2304921640114</span></div>
+          <div class="trow"><span>Anshu Singh Yadav</span><span class="rnum">2304921640017</span></div>
+        </div>
+        <div class="org-sub">github.com/Rishabh01487/SysWizard &nbsp;&middot;&nbsp; syswizard.vercel.app</div>
+        <div class="guide-label">Project Guide</div>
+        <div class="guide-name">Dr. Balak Ram</div>
+      </div>
+      <div class="date">December 2026 &middot; Version 2.0.0</div>
+    </div>
+  </div>
+</body>
+</html>
