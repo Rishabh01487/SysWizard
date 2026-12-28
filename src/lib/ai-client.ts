@@ -94,6 +94,19 @@ function isRetryableOpenRouterError(msg: string): boolean {
   );
 }
 
+/** Chain failure carrying per-model attempt details for diagnostics. */
+export class ProviderChainError extends Error {
+  attempts: Array<{ model: string; error: string; ms: number }>;
+  constructor(
+    message: string,
+    attempts: Array<{ model: string; error: string; ms: number }>,
+  ) {
+    super(message);
+    this.name = "ProviderChainError";
+    this.attempts = attempts;
+  }
+}
+
 export async function createChatCompletion(
   opts: ChatCompletionOptions,
 ): Promise<ChatCompletionResponse> {
@@ -116,6 +129,7 @@ async function openrouterCompletion(
      return a proper JSON error and the client can fall back gracefully. */
   const deadline = Date.now() + Math.min(opts.budgetMs ?? 52_000, 55_000);
   let lastError: unknown = null;
+  const attempts: Array<{ model: string; error: string; ms: number }> = [];
 
   /* Try each model in the chain until one answers. Auth errors (401/403)
      and bad requests (400) fail fast — only transient/model-level issues
@@ -124,17 +138,22 @@ async function openrouterCompletion(
   for (const model of chain) {
     const remaining = deadline - Date.now();
     if (remaining < 6_000) break; // not enough budget left for another try
+    const attemptStart = Date.now();
     try {
       return await openrouterRequest(model, opts, apiKey, Math.min(perModelMs, remaining));
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
+      attempts.push({ model, error: msg.slice(0, 200), ms: Date.now() - attemptStart });
       if (!isRetryableOpenRouterError(msg)) throw err;
     }
   }
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("OpenRouter: all models failed or timed out");
+  throw new ProviderChainError(
+    lastError instanceof Error
+      ? lastError.message
+      : "OpenRouter: all models failed or timed out",
+    attempts,
+  );
 }
 
 async function openrouterRequest(

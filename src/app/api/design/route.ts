@@ -245,7 +245,10 @@ export async function POST(req: NextRequest) {
           ],
           // Cooler temperature on the retry — more literal, rule-following JSON.
           temperature: attempt === 0 ? 0.4 : 0.2,
-          maxTokens: evolveFrom ? 2000 : 1600,
+          // Generous cap: reasoning-capable free models burn invisible
+          // thinking tokens against max_tokens before emitting content —
+          // a tight cap can yield an EMPTY answer for big JSON outputs.
+          maxTokens: evolveFrom ? 4000 : 3600,
           timeoutMs: Math.min(DESIGN_MODEL_TIMEOUT_MS, remainingBudget),
           budgetMs: remainingBudget,
         });
@@ -280,6 +283,17 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("Design generation error:", error);
     const msg = error instanceof Error ? error.message : "Unknown error";
-    return NextResponse.json({ error: `Blueprint failed: ${msg}` }, { status: 500 });
+    /* Per-model attempt details ride along for diagnosability (the
+       ProviderChainError from ai-client carries them). */
+    const attempts =
+      (error as { attempts?: Array<{ model: string; error: string; ms: number }> })
+        ?.attempts;
+    return NextResponse.json(
+      {
+        error: `Blueprint failed: ${msg}`,
+        ...(attempts?.length ? { attempts } : {}),
+      },
+      { status: 500 },
+    );
   }
 }

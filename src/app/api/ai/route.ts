@@ -113,6 +113,7 @@ export async function POST(req: NextRequest) {
       thinking: false,
       provider: activeProvider(),
       source: "offline",
+      providerError: reason.slice(0, 300),
     });
   };
 
