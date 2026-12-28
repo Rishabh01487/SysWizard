@@ -27,12 +27,21 @@ interface ChatMessage {
 
 interface ChatCompletionOptions {
   model?: string;
+  /** Explicit model chain — overrides `model` and the default free chain. */
+  modelChain?: string[];
   messages: ChatMessage[];
   /** Chain-of-thought — only honored by providers that support it (z-ai). */
   thinking?: { type: "enabled" | "disabled" };
   temperature?: number;
   /** Upper bound on tokens (OpenRouter). */
   maxTokens?: number;
+  /** Per-model / per-provider request timeout in ms (default 45s). A slow
+   *  model yields to the next one in the chain instead of eating the whole
+   *  serverless function window. */
+  timeoutMs?: number;
+  /** Total wall-clock budget across ALL fallback attempts (default 52s,
+   *  capped 55s) — always answers before Vercel's 60s function kill. */
+  budgetMs?: number;
 }
 
 interface ChatCompletionResponse {
@@ -80,7 +89,7 @@ function openrouterModelChain(requested?: string): string[] {
 
 /** Transient/model-level failures worth retrying on the next model. */
 function isRetryableOpenRouterError(msg: string): boolean {
-  return /\(429\)|\(5\d\d\)|rate.?limit|not found|no endpoints|quota|empty response|unavailable/i.test(
+  return /\(429\)|\(5\d\d\)|rate.?limit|not found|no endpoints|quota|empty response|unavailable|timed.?out|timeout|abort/i.test(
     msg,
   );
 }
@@ -100,16 +109,23 @@ async function openrouterCompletion(
   opts: ChatCompletionOptions,
 ): Promise<ChatCompletionResponse> {
   const apiKey = process.env.OPENROUTER_API_KEY as string;
-  const chain = openrouterModelChain(opts.model);
+  const chain = opts.modelChain ?? openrouterModelChain(opts.model);
+  const perModelMs = opts.timeoutMs ?? 45_000;
+  /* Overall wall-clock budget — the loop must answer or fail before the
+     serverless function is killed (Vercel: 60s), so the route can still
+     return a proper JSON error and the client can fall back gracefully. */
+  const deadline = Date.now() + Math.min(opts.budgetMs ?? 52_000, 55_000);
   let lastError: unknown = null;
 
   /* Try each model in the chain until one answers. Auth errors (401/403)
      and bad requests (400) fail fast — only transient/model-level issues
-     (429 rate limits, 5xx, model not found, empty responses) fall through
-     to the next free model. */
+     (429 rate limits, 5xx, timeouts, model not found, empty responses)
+     fall through to the next model, and only while the budget allows. */
   for (const model of chain) {
+    const remaining = deadline - Date.now();
+    if (remaining < 6_000) break; // not enough budget left for another try
     try {
-      return await openrouterRequest(model, opts, apiKey);
+      return await openrouterRequest(model, opts, apiKey, Math.min(perModelMs, remaining));
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
@@ -118,13 +134,14 @@ async function openrouterCompletion(
   }
   throw lastError instanceof Error
     ? lastError
-    : new Error("OpenRouter: all models failed");
+    : new Error("OpenRouter: all models failed or timed out");
 }
 
 async function openrouterRequest(
   model: string,
   opts: ChatCompletionOptions,
   apiKey: string,
+  timeoutMs: number,
 ): Promise<ChatCompletionResponse> {
   const body: Record<string, unknown> = {
     model,
@@ -133,18 +150,30 @@ async function openrouterRequest(
   };
   if (opts.maxTokens) body.max_tokens = opts.maxTokens;
 
-  const res = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-      // Optional OpenRouter attribution headers (safe no-ops without IDs)
-      "HTTP-Referer": process.env.OPENROUTER_SITE_URL || "https://syswizard.app",
-      "X-Title": "SysWizard",
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(55_000),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        // Optional OpenRouter attribution headers (safe no-ops without IDs)
+        "HTTP-Referer": process.env.OPENROUTER_SITE_URL || "https://syswizard.app",
+        "X-Title": "SysWizard",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    /* Surface aborts/timeouts as retryable model-level errors so the next
+       model in the chain gets its turn instead of the request dying. */
+    const name = (err as { name?: string })?.name || "";
+    const message = err instanceof Error ? err.message : String(err);
+    if (name === "TimeoutError" || name === "AbortError" || /abort|timed.?out/i.test(message)) {
+      throw new Error(`OpenRouter model ${model} timed out after ${Math.round(timeoutMs / 1000)}s`);
+    }
+    throw err;
+  }
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -194,7 +223,7 @@ async function customCompletion(
     method: "POST",
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(55_000),
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 45_000),
   });
 
   if (!res.ok) {
@@ -223,11 +252,34 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   ]);
 }
 
+type ZaiClient = Awaited<
+  ReturnType<(typeof import("z-ai-web-dev-sdk"))["default"]["create"]>
+>;
+
+/* Cached SDK instance — ZAI.create() does credential/network work on every
+   call, so create it once per cold start (not once per request) and fail
+   fast (8s) if the environment can't initialize it (e.g. serverless hosts
+   without sandbox credentials). Failures are NOT cached — the next request
+   retries the init. */
+let zaiClientPromise: Promise<ZaiClient> | null = null;
+
+function getZaiClient(): Promise<ZaiClient> {
+  if (!zaiClientPromise) {
+    zaiClientPromise = (async () => {
+      const { default: ZAI } = await import("z-ai-web-dev-sdk");
+      return withTimeout(Promise.resolve(ZAI.create()), 8_000, "z-ai init");
+    })().catch((err: unknown) => {
+      zaiClientPromise = null; // don't cache a failed init
+      throw err;
+    });
+  }
+  return zaiClientPromise;
+}
+
 async function zaiCompletion(
   opts: ChatCompletionOptions,
 ): Promise<ChatCompletionResponse> {
-  const { default: ZAI } = await import("z-ai-web-dev-sdk");
-  const zai = await ZAI.create();
+  const zai = await getZaiClient();
 
   const completion = await withTimeout(
     zai.chat.completions.create({
@@ -237,7 +289,7 @@ async function zaiCompletion(
       ),
       thinking: { type: opts.thinking?.type === "enabled" ? "enabled" : "disabled" },
     }),
-    45_000,
+    opts.timeoutMs ?? 35_000,
     "z-ai completion",
   );
 

@@ -117,10 +117,33 @@ export async function POST(req: NextRequest) {
   };
 
   try {
+    /* Model routing: quick factual questions get the fast tier model so
+       answers land in seconds; deep architecture questions get the strong
+       generalist first. Both fall back down the chain (ai-client) and
+       finally to the built-in knowledge base if every model fails. */
     const completion = await createChatCompletion({
       messages: allMessages,
       thinking: { type: wantThinking ? "enabled" : "disabled" },
       temperature: 0.7,
+      ...(wantThinking
+        ? {
+            modelChain: [
+              "z-ai/glm-5.3:free",
+              "nvidia/nemotron-3.5-lightning:free",
+              "openrouter/free",
+            ],
+            timeoutMs: 45_000,
+            budgetMs: 52_000,
+          }
+        : {
+            modelChain: [
+              "nvidia/nemotron-3.5-lightning:free",
+              "z-ai/glm-5.3:free",
+              "openrouter/free",
+            ],
+            timeoutMs: 25_000,
+            budgetMs: 45_000,
+          }),
     });
 
     const response = completion.choices[0]?.message?.content;

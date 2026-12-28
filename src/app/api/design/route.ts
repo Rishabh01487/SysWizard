@@ -93,6 +93,31 @@ function extractBlueprintJson(raw: string): string {
   return jsonText;
 }
 
+/**
+ * Fast, deterministic model chain for blueprint generation.
+ *
+ * The openrouter/free auto-router sometimes picks a *reasoning* model that
+ * spends minutes thinking before the big JSON output — blowing straight
+ * past the 60s serverless function limit (observed as FUNCTION_INVOCATION_TIMEOUT
+ * on Vercel). So: fast non-reasoning model first, strong generalist second,
+ * auto-router only as a last resort. Per-model timeouts + a route-level
+ * budget keep every response inside the function window.
+ */
+const DESIGN_MODEL_CHAIN = [
+  "nvidia/nemotron-3.5-lightning:free", // fast tier — the default workhorse
+  "z-ai/glm-5.3:free", // strong generalist fallback
+  "openrouter/free", // auto-router last resort (may be slow)
+];
+
+/** Per-model timeout — a model that can't produce the JSON in 22s yields
+ *  to the next one instead of eating the whole budget. */
+const DESIGN_MODEL_TIMEOUT_MS = 22_000;
+
+/** Route-level budget — the route answers or fails well before the 60s
+ *  serverless function kill, so the client always gets a JSON response
+ *  (and can fall back to its offline blueprint instantly on error). */
+const DESIGN_BUDGET_MS = 46_000;
+
 /* ── Validate + clamp the shape so the UI can trust it (shared by both modes) ── */
 function sanitizeBlueprint(blueprint: Blueprint): Blueprint {
   const emojiOf = (s: unknown, fallback: string): string => {
@@ -188,34 +213,69 @@ export async function POST(req: NextRequest) {
       ? Math.min(1000, Math.max(2, Math.round(requestedScale)))
       : 10;
 
-    const completion = await createChatCompletion({
-      messages: [
-        {
-          role: "system",
-          content: evolveFrom
-            ? `${DESIGN_SYSTEM_PROMPT}\n${EVOLVE_SYSTEM_ADDENDUM}`
-            : DESIGN_SYSTEM_PROMPT,
-        },
-        {
-          role: "user",
-          content: evolveFrom
-            ? `Evolve this app's architecture to ×${scaleStep} scale:\n\n"""${idea}"""\n\nCURRENT architecture blueprint (JSON):\n\n${JSON.stringify(evolveFrom)}\n\nTraffic and scale have grown ×${scaleStep} — that means roughly ×${scaleStep} QPS, ~×${scaleStep} storage, and new failure modes that only appear at this scale. Return the EVOLVED architecture as JSON in the EXACT same shape, following the same rules (6-8 components, 5-7 flow steps, 2-4 trade-offs).`
-            : `Design the architecture for this app idea:\n\n"""${idea}"""`,
-        },
-      ],
-      temperature: 0.4,
-      maxTokens: evolveFrom ? 2000 : 1600,
-    });
+    /* Up to two model attempts: free-tier models occasionally wrap the JSON
+       in prose or truncate it — a fresh attempt almost always produces clean
+       JSON. The retry only reuses whatever is left of the route's time
+       budget, so we can never blow the serverless function limit. */
+    const startedAt = Date.now();
+    let safeBlueprint: Blueprint | null = null;
+    let completionModel = "architect";
+    let lastError: unknown = null;
 
-    const raw = completion.choices[0]?.message?.content?.trim() || "";
+    for (let attempt = 0; attempt < 2 && !safeBlueprint; attempt++) {
+      const remainingBudget = DESIGN_BUDGET_MS - (Date.now() - startedAt) - 2_000;
+      if (remainingBudget < 8_000) break; // no room for another attempt
 
-    /* Shared extraction + validation + clamping (generate and evolve modes) */
-    const safeBlueprint = parseBlueprint(raw);
+      try {
+        const completion = await createChatCompletion({
+          modelChain: DESIGN_MODEL_CHAIN,
+          messages: [
+            {
+              role: "system",
+              content: evolveFrom
+                ? `${DESIGN_SYSTEM_PROMPT}\n${EVOLVE_SYSTEM_ADDENDUM}`
+                : DESIGN_SYSTEM_PROMPT,
+            },
+            {
+              role: "user",
+              content: evolveFrom
+                ? `Evolve this app's architecture to ×${scaleStep} scale:\n\n"""${idea}"""\n\nCURRENT architecture blueprint (JSON):\n\n${JSON.stringify(evolveFrom)}\n\nTraffic and scale have grown ×${scaleStep} — that means roughly ×${scaleStep} QPS, ~×${scaleStep} storage, and new failure modes that only appear at this scale. Return the EVOLVED architecture as JSON in the EXACT same shape, following the same rules (6-8 components, 5-7 flow steps, 2-4 trade-offs).`
+                : `Design the architecture for this app idea:\n\n"""${idea}"""`,
+            },
+          ],
+          // Cooler temperature on the retry — more literal, rule-following JSON.
+          temperature: attempt === 0 ? 0.4 : 0.2,
+          maxTokens: evolveFrom ? 2000 : 1600,
+          timeoutMs: Math.min(DESIGN_MODEL_TIMEOUT_MS, remainingBudget),
+          budgetMs: remainingBudget,
+        });
+
+        completionModel = completion.model || "architect";
+        const raw = completion.choices[0]?.message?.content?.trim() || "";
+        /* Shared extraction + validation + clamping (generate and evolve modes) */
+        safeBlueprint = parseBlueprint(raw);
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message : "";
+        /* Only malformed-output errors are worth another attempt — provider
+           failures (timeouts, rate limits) have already burned the budget. */
+        if (!/valid JSON|too thin/i.test(msg)) break;
+        console.warn(
+          `[design] attempt ${attempt + 1} produced unusable JSON — retrying (reason: ${msg})`,
+        );
+      }
+    }
+
+    if (!safeBlueprint) {
+      throw lastError instanceof Error
+        ? lastError
+        : new Error("Blueprint generation failed");
+    }
 
     return NextResponse.json({
       blueprint: safeBlueprint,
       provider: activeProvider(),
-      model: completion.model || "architect",
+      model: completionModel,
     });
   } catch (error) {
     console.error("Design generation error:", error);

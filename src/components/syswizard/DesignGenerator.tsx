@@ -272,6 +272,29 @@ function stepToComponent(step: number, steps: number, comps: number): number {
 
 const WALK_MS = 2000;
 
+/* ─────────────────────────── Loading stage messages ───────────────────────────
+ * AI blueprint generation legitimately takes several seconds (the model
+ * drafts 6-8 components, flow steps and trade-offs as strict JSON).
+ * Rotating stage messages keep the wait feeling alive instead of showing
+ * one frozen sentence. */
+const DESIGN_STAGES = [
+  "The wizard is consulting the principal architect…",
+  "Sketching components along the request path…",
+  "Choosing database, cache and queue tech…",
+  "Weighing trade-offs and hunting bottlenecks…",
+  "Polishing the blueprint…",
+];
+const EVOLVE_STAGES = [
+  "Re-sharding for ×10 traffic…",
+  "Adding redundancy and new failure modes…",
+  "Recalculating capacity estimates…",
+  "Polishing the evolved blueprint…",
+];
+
+/* Client-side abort — never wait longer than the server could possibly
+ * answer (Vercel kills the function at 60s; the route budgets 46s). */
+const FETCH_TIMEOUT_MS = 52_000;
+
 /* ─────────────────────────── Component ─────────────────────────── */
 
 export function DesignGenerator({ onBack, onAskAI }: DesignGeneratorProps) {
@@ -287,6 +310,7 @@ export function DesignGenerator({ onBack, onAskAI }: DesignGeneratorProps) {
   const [copied, setCopied] = useState(false);
   const [walkStep, setWalkStep] = useState(-1); // -1 = idle
   const [playing, setPlaying] = useState(false);
+  const [loadStage, setLoadStage] = useState(0); // rotating loading message index
   const walkRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bp = history[activeVersion] ?? null;
@@ -346,6 +370,7 @@ export function DesignGenerator({ onBack, onAskAI }: DesignGeneratorProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ idea: trimmed }),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       const data = await res.json();
       if (!res.ok || !data.blueprint) throw new Error(data.error || "Request failed");
@@ -391,6 +416,7 @@ export function DesignGenerator({ onBack, onAskAI }: DesignGeneratorProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ idea: idea.trim(), evolveFrom: bp, scaleStep: 10 }),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       const data = await res.json();
       if (!res.ok || !data.blueprint) throw new Error(data.error || "Request failed");
@@ -446,6 +472,17 @@ export function DesignGenerator({ onBack, onAskAI }: DesignGeneratorProps) {
   useEffect(() => {
     startWalkRef.current = () => startWalk();
   }, [startWalk]);
+
+  // Rotate the loading stage message every few seconds while the AI works;
+  // Math.min clamping in the render keeps it settled on the last stage.
+  useEffect(() => {
+    if (!loading) {
+      setLoadStage(0);
+      return;
+    }
+    const t = setInterval(() => setLoadStage((s) => s + 1), 4500);
+    return () => clearInterval(t);
+  }, [loading]);
 
   const activeComp = bp && walkStep >= 0 ? stepToComponent(walkStep, bp.flow.length, bp.components.length) : -1;
 
@@ -523,8 +560,10 @@ export function DesignGenerator({ onBack, onAskAI }: DesignGeneratorProps) {
       {loading && (
         <div className="text-center py-12 text-muted-foreground text-sm">
           <div className="text-5xl mb-4 sw-float" aria-hidden>{evolving ? "🚀" : "🧙‍♂️"}</div>
-          <p className="font-semibold text-foreground">
-            {evolving ? "Evolving architecture to ×10 scale…" : "The wizard is conjuring your architecture…"}
+          <p className="font-semibold text-foreground" aria-live="polite">
+            {(evolving ? EVOLVE_STAGES : DESIGN_STAGES)[
+              Math.min(loadStage, (evolving ? EVOLVE_STAGES : DESIGN_STAGES).length - 1)
+            ]}
           </p>
           <p className="mt-1 text-xs">
             {evolving ? "Sharding · replication · new failure modes" : "Components · data flow · tech choices · trade-offs"}
