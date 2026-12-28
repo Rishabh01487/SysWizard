@@ -94,29 +94,29 @@ function extractBlueprintJson(raw: string): string {
 }
 
 /**
- * Fast, deterministic model chain for blueprint generation.
+ * Fast model chain for blueprint generation, RACED in parallel.
  *
- * The openrouter/free auto-router sometimes picks a *reasoning* model that
- * spends minutes thinking before the big JSON output — blowing straight
- * past the 60s serverless function limit (observed as FUNCTION_INVOCATION_TIMEOUT
- * on Vercel). So: fast non-reasoning model first, strong generalist second,
- * auto-router only as a last resort. Per-model timeouts + a route-level
- * budget keep every response inside the function window.
+ * Live probes showed free-model latency swings from 7s to 30s+ depending
+ * on upstream load (the openrouter/free auto-router even picked a
+ * *reasoning* model that thought past Vercel's 60s function kill — the
+ * original bug). Racing the chain means the first healthy model wins:
+ * typically 7-15s, and a loaded model never blocks the lane. Free models
+ * are zero-cost, so the extra lanes cost nothing but requests.
  */
 const DESIGN_MODEL_CHAIN = [
   "nvidia/nemotron-3.5-lightning:free", // fast tier — the default workhorse
   "z-ai/glm-5.3:free", // strong generalist fallback
-  "openrouter/free", // auto-router last resort (may be slow)
+  "openrouter/free", // auto-router wildcard
 ];
 
-/** Per-model timeout — a model that can't produce the JSON in 22s yields
- *  to the next one instead of eating the whole budget. */
-const DESIGN_MODEL_TIMEOUT_MS = 22_000;
+/** Per-model timeout — covers the observed 11-28s range for the full
+ *  blueprint prompt on a loaded-but-healthy model. */
+const DESIGN_MODEL_TIMEOUT_MS = 30_000;
 
 /** Route-level budget — the route answers or fails well before the 60s
  *  serverless function kill, so the client always gets a JSON response
  *  (and can fall back to its offline blueprint instantly on error). */
-const DESIGN_BUDGET_MS = 46_000;
+const DESIGN_BUDGET_MS = 52_000;
 
 /* ── Validate + clamp the shape so the UI can trust it (shared by both modes) ── */
 function sanitizeBlueprint(blueprint: Blueprint): Blueprint {
@@ -229,6 +229,7 @@ export async function POST(req: NextRequest) {
       try {
         const completion = await createChatCompletion({
           modelChain: DESIGN_MODEL_CHAIN,
+          parallel: true, // race the chain — first healthy model wins
           messages: [
             {
               role: "system",

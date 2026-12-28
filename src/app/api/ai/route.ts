@@ -142,6 +142,9 @@ export async function POST(req: NextRequest) {
               "z-ai/glm-5.3:free",
               "openrouter/free",
             ],
+            // Quick factual questions race the chain — any model can answer
+            // them, so the fastest healthy one wins the lane.
+            parallel: true,
             timeoutMs: 25_000,
             budgetMs: 45_000,
           }),

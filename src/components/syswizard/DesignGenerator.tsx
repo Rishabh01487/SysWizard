@@ -292,8 +292,8 @@ const EVOLVE_STAGES = [
 ];
 
 /* Client-side abort — never wait longer than the server could possibly
- * answer (Vercel kills the function at 60s; the route budgets 46s). */
-const FETCH_TIMEOUT_MS = 52_000;
+ * answer (Vercel kills the function at 60s; the route budgets 52s). */
+const FETCH_TIMEOUT_MS = 58_000;
 
 /* ─────────────────────────── Component ─────────────────────────── */
 

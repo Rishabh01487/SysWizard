@@ -42,6 +42,10 @@ interface ChatCompletionOptions {
   /** Total wall-clock budget across ALL fallback attempts (default 52s,
    *  capped 55s) — always answers before Vercel's 60s function kill. */
   budgetMs?: number;
+  /** Race every model in the chain simultaneously; first valid answer
+   *  wins. Free models are zero-cost, so a few extra requests buy latency:
+   *  one healthy model is all it takes. (OpenRouter provider only.) */
+  parallel?: boolean;
 }
 
 interface ChatCompletionResponse {
@@ -131,6 +135,13 @@ async function openrouterCompletion(
   let lastError: unknown = null;
   const attempts: Array<{ model: string; error: string; ms: number }> = [];
 
+  /* Race mode: fire the whole chain at once, first valid answer wins.
+     Loaded models no longer block the lane — a healthy sibling answers
+     while the slow one is still thinking. */
+  if (opts.parallel && chain.length > 1) {
+    return openrouterRace(chain, opts, apiKey, perModelMs, deadline);
+  }
+
   /* Try each model in the chain until one answers. Auth errors (401/403)
      and bad requests (400) fail fast — only transient/model-level issues
      (429 rate limits, 5xx, timeouts, model not found, empty responses)
@@ -154,6 +165,58 @@ async function openrouterCompletion(
       : "OpenRouter: all models failed or timed out",
     attempts,
   );
+}
+
+/* Race every model in the chain simultaneously and take the first valid
+   answer. Each lane gets its own per-model timeout; the race rejects only
+   when EVERY lane has failed (or there was no budget left to launch any). */
+function openrouterRace(
+  chain: string[],
+  opts: ChatCompletionOptions,
+  apiKey: string,
+  perModelMs: number,
+  deadline: number,
+): Promise<ChatCompletionResponse> {
+  return new Promise<ChatCompletionResponse>((resolve, reject) => {
+    const attempts: Array<{ model: string; error: string; ms: number }> = [];
+    let settled = false;
+    let pending = 0;
+
+    for (const model of chain) {
+      const cap = Math.min(perModelMs, deadline - Date.now());
+      if (cap < 4_000) continue; // effectively no time left for this lane
+      pending++;
+      const started = Date.now();
+      openrouterRequest(model, opts, apiKey, cap).then(
+        (data) => {
+          if (!settled) {
+            settled = true;
+            resolve(data);
+          }
+        },
+        (err) => {
+          if (settled) return;
+          const msg = err instanceof Error ? err.message : String(err);
+          attempts.push({ model, error: msg.slice(0, 200), ms: Date.now() - started });
+          if (--pending === 0) {
+            reject(
+              new ProviderChainError(
+                attempts[attempts.length - 1]?.error ??
+                  "OpenRouter: all models failed or timed out",
+                attempts,
+              ),
+            );
+          }
+        },
+      );
+    }
+
+    if (pending === 0) {
+      reject(
+        new ProviderChainError("OpenRouter: no time left to race models", attempts),
+      );
+    }
+  });
 }
 
 async function openrouterRequest(
