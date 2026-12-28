@@ -35,6 +35,7 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [model, setModel] = useState("");
+  const [offlineMode, setOfflineMode] = useState(false);
   const [retryPrompt, setRetryPrompt] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -63,7 +64,7 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
   }, [messages, loading]);
 
   /** Single POST to /api/ai with a hard timeout. */
-  async function callApi(msgs: Message[], topic?: string): Promise<{ response: string; model?: string }> {
+  async function callApi(msgs: Message[], topic?: string): Promise<{ response: string; model?: string; source?: string }> {
     const res = await fetch("/api/ai", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -95,7 +96,7 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
       : [...messages, { role: "user" as const, content: trimmed }];
 
     try {
-      let data: { response: string; model?: string };
+      let data: { response: string; model?: string; source?: string };
       try {
         data = await callApi(history, currentTopic);
       } catch {
@@ -104,6 +105,7 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
         data = await callApi(history, currentTopic);
       }
       if (data.model && typeof data.model === "string") setModel(data.model);
+      setOfflineMode(data.source === "offline");
       setMessages((m) => [...m, { role: "assistant", content: data.response }]);
     } catch {
       setRetryPrompt(trimmed);
@@ -133,7 +135,11 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
         <div className="flex-1">
           <h3 className="text-white font-bold text-sm">Rishi — System Design AI</h3>
           <p className="text-white/70 text-[11px] truncate">
-            {model ? `Powered by ${prettyModelName(model)}` : "Ask me anything about systems"}
+            {offlineMode
+              ? "🧠 Built-in knowledge mode"
+              : model
+                ? `Powered by ${prettyModelName(model)}`
+                : "Ask me anything about systems"}
           </p>
         </div>
         <Button variant="ghost" size="icon" onClick={onClose} className="text-white hover:bg-white/15 h-8 w-8">
@@ -143,6 +149,13 @@ export function AIPanel({ open, onClose, currentTopic, seed }: AIPanelProps) {
 
       {/* Messages */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto sw-scroll px-3 py-4 space-y-3">
+        {offlineMode && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
+            <strong className="font-semibold">Built-in knowledge mode</strong> — no AI provider is
+            configured on this deployment, so I&apos;m answering from SysWizard&apos;s local library
+            of 200+ topics. Ask &quot;What is X?&quot; or &quot;X vs Y&quot; for best results.
+          </div>
+        )}
         {messages.map((m, i) => (
           <div
             key={i}
@@ -232,6 +245,7 @@ function FormattedContent({ content }: { content: string }) {
 /** "z-ai/glm-5.3:free" → "GLM 5.3 (free)" for the header badge. */
 const MODEL_ACRONYMS = new Set(["glm", "gpt", "ai", "vl", "b"]);
 function prettyModelName(m: string): string {
+  if (m === "built-in-knowledge") return "SysWizard's built-in library";
   if (m === "openrouter/free") return "OpenRouter free models";
   const short = m.split("/").pop() ?? m;
   const cleaned = short.replace(/:free$/, " (free)").replace(/[-_]/g, " ");

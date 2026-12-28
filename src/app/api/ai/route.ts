@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createChatCompletion, activeProvider } from "@/lib/ai-client";
+import { offlineAnswer } from "@/lib/offline-tutor";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -7,9 +8,13 @@ export const maxDuration = 60;
 /**
  * Rishi — the SysWizard AI tutor.
  *
- * For complex reasoning questions we enable chain-of-thought ("thinking")
- * so Rishi reasons step-by-step before answering. For quick factual
- * queries, thinking is disabled for low latency.
+ * Provider chain (see src/lib/ai-client.ts): OpenRouter → custom
+ * OpenAI-compatible endpoint → z-ai SDK (sandbox only).
+ *
+ * If NO provider is reachable — e.g. a deployment with no
+ * OPENROUTER_API_KEY / AI_BASE_URL configured — Rishi falls back to the
+ * built-in knowledge base (src/lib/offline-tutor.ts) so learners still
+ * get a structured answer instead of an error bubble.
  */
 
 const SYSTEM_PROMPT = `You are **Rishi**, the SysWizard AI tutor — a world-class senior engineer who has designed systems at Google, Netflix, Uber, and Amazon and now mentors learners full-time.
@@ -50,48 +55,68 @@ interface ChatRequestBody {
 }
 
 export async function POST(req: NextRequest) {
+  /* Parse + validate outside the AI try/catch so the offline fallback
+     always has the message list available. */
+  let body: ChatRequestBody;
   try {
-    const body = (await req.json()) as ChatRequestBody;
-    const { messages, topic, fast } = body;
+    body = (await req.json()) as ChatRequestBody;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
-    if (!messages || !Array.isArray(messages) || messages.length === 0) {
-      return NextResponse.json(
-        { error: "Messages are required" },
-        { status: 400 },
-      );
-    }
+  const { messages, topic, fast } = body ?? {};
 
-    /* Topic-aware context appended to the system prompt */
-    const systemContent = topic
-      ? `${SYSTEM_PROMPT}\n\n## Current topic context\nThe user is currently viewing the **${topic}** topic in SysWizard's animated visualization. Contextualize answers around it when relevant, and reference the step-by-step animation they're watching.`
-      : SYSTEM_PROMPT;
+  if (!messages || !Array.isArray(messages) || messages.length === 0) {
+    return NextResponse.json(
+      { error: "Messages are required" },
+      { status: 400 },
+    );
+  }
 
-    /* Keep the last 16 messages so Rishi has solid multi-turn context */
-    const allMessages = [
-      { role: "system" as const, content: systemContent },
-      ...messages.slice(-16),
-    ];
+  /* Topic-aware context appended to the system prompt */
+  const systemContent = topic
+    ? `${SYSTEM_PROMPT}\n\n## Current topic context\nThe user is currently viewing the **${topic}** topic in SysWizard's animated visualization. Contextualize answers around it when relevant, and reference the step-by-step animation they're watching.`
+    : SYSTEM_PROMPT;
 
-    /**
-     * Adaptive reasoning:
-     *  - For short factual / quick questions, skip thinking for low latency.
-     *  - For architecture / design / "explain" / "compare" / multi-step
-     *    reasoning, enable chain-of-thought so Rishi reasons before answering.
-     */
-    const lastUser = [...messages].reverse().find((m) => m.role === "user");
-    const lastText = (lastUser?.content || "").toLowerCase();
-    const isQuick =
-      fast === true ||
-      lastText.length < 60 ||
-      /^(hi|hey|hello|thanks|ok|yes|no|cool|great)\b/.test(lastText);
+  /* Keep the last 16 messages so Rishi has solid multi-turn context */
+  const allMessages = [
+    { role: "system" as const, content: systemContent },
+    ...messages.slice(-16),
+  ];
 
-    const isArchitectural =
-      /\b(design|architecture|how would you|trade-?off|compare|vs\b|why|deep dive|system|scale|capacity|bottleneck|interview)\b/.test(
-        lastText,
-      ) || lastText.length > 220;
+  /**
+   * Adaptive reasoning:
+   *  - For short factual / quick questions, skip thinking for low latency.
+   *  - For architecture / design / "explain" / "compare" / multi-step
+   *    reasoning, enable chain-of-thought so Rishi reasons before answering.
+   */
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const lastText = (lastUser?.content || "").toLowerCase();
+  const isQuick =
+    fast === true ||
+    lastText.length < 60 ||
+    /^(hi|hey|hello|thanks|ok|yes|no|cool|great)\b/.test(lastText);
 
-    const wantThinking = !isQuick && (isArchitectural || lastText.length > 120);
+  const isArchitectural =
+    /\b(design|architecture|how would you|trade-?off|compare|vs\b|why|deep dive|system|scale|capacity|bottleneck|interview)\b/.test(
+      lastText,
+    ) || lastText.length > 220;
 
+  const wantThinking = !isQuick && (isArchitectural || lastText.length > 120);
+
+  /* Built-in knowledge fallback for when no AI provider answers. */
+  const offlineFallback = (reason: string) => {
+    console.warn(`[rishi] AI provider unavailable (${reason}) — answering from built-in knowledge base`);
+    return NextResponse.json({
+      response: offlineAnswer(lastUser?.content || "", topic),
+      model: "built-in-knowledge",
+      thinking: false,
+      provider: activeProvider(),
+      source: "offline",
+    });
+  };
+
+  try {
     const completion = await createChatCompletion({
       messages: allMessages,
       thinking: { type: wantThinking ? "enabled" : "disabled" },
@@ -101,10 +126,7 @@ export async function POST(req: NextRequest) {
     const response = completion.choices[0]?.message?.content;
 
     if (!response || response.trim().length === 0) {
-      return NextResponse.json(
-        { error: "Rishi had trouble responding. Please try again." },
-        { status: 500 },
-      );
+      return offlineFallback("empty AI response");
     }
 
     return NextResponse.json({
@@ -114,11 +136,7 @@ export async function POST(req: NextRequest) {
       provider: activeProvider(),
     });
   } catch (error) {
-    console.error("AI chat error:", error);
     const msg = error instanceof Error ? error.message : "Unknown error";
-    return NextResponse.json(
-      { error: `Rishi is offline: ${msg}` },
-      { status: 500 },
-    );
+    return offlineFallback(msg);
   }
 }
