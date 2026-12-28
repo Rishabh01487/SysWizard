@@ -183,9 +183,26 @@ async function openrouterRequest(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw new Error(
+        `OpenRouter request failed (${res.status}): ${text.slice(0, 300)}`,
+      );
+    }
+    const data = (await res.json()) as ChatCompletionResponse & {
+      error?: { message?: string };
+    };
+    if (data.error?.message) throw new Error(data.error.message);
+    if (!data.choices?.[0]?.message?.content) {
+      throw new Error("OpenRouter returned an empty response");
+    }
+    return data;
   } catch (err) {
     /* Surface aborts/timeouts as retryable model-level errors so the next
-       model in the chain gets its turn instead of the request dying. */
+       model in the chain gets its turn instead of the request dying.
+       NOTE: the abort can fire during the BODY read (res.json()) as well —
+       headers arrive early, generation streams until the cap — so this
+       catch must wrap the whole exchange, not just fetch(). */
     const name = (err as { name?: string })?.name || "";
     const message = err instanceof Error ? err.message : String(err);
     if (name === "TimeoutError" || name === "AbortError" || /abort|timed.?out/i.test(message)) {
@@ -193,22 +210,6 @@ async function openrouterRequest(
     }
     throw err;
   }
-
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(
-      `OpenRouter request failed (${res.status}): ${text.slice(0, 300)}`,
-    );
-  }
-
-  const data = (await res.json()) as ChatCompletionResponse & {
-    error?: { message?: string };
-  };
-  if (data.error?.message) throw new Error(data.error.message);
-  if (!data.choices?.[0]?.message?.content) {
-    throw new Error("OpenRouter returned an empty response");
-  }
-  return data;
 }
 
 /* ────────────────────────── Provider 2 · Custom endpoint ────────────────────────── */

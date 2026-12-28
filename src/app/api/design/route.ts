@@ -245,10 +245,13 @@ export async function POST(req: NextRequest) {
           ],
           // Cooler temperature on the retry — more literal, rule-following JSON.
           temperature: attempt === 0 ? 0.4 : 0.2,
-          // Generous cap: reasoning-capable free models burn invisible
-          // thinking tokens against max_tokens before emitting content —
-          // a tight cap can yield an EMPTY answer for big JSON outputs.
-          maxTokens: evolveFrom ? 4000 : 3600,
+          // Token cap tuned against live probes: reasoning-capable free
+          // models burn thinking tokens against max_tokens, so a generous
+          // cap makes them think LONGER (observed 22s+ at 3600) while a
+          // tight one risks truncating the JSON. 2000/2400 finished a full
+          // blueprint in ~11s in live tests — comfortably inside the
+          // 22s per-model timeout.
+          maxTokens: evolveFrom ? 2400 : 2000,
           timeoutMs: Math.min(DESIGN_MODEL_TIMEOUT_MS, remainingBudget),
           budgetMs: remainingBudget,
         });
