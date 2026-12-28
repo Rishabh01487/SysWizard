@@ -231,6 +231,16 @@ async function openrouterRequest(
     temperature: opts.temperature ?? 0.7,
   };
   if (opts.maxTokens) body.max_tokens = opts.maxTokens;
+  /* Reasoning control (OpenRouter unified param): thinking-capable models
+     burn generation tokens on HIDDEN reasoning first — with a tight
+     max_tokens cap the reasoning can consume the entire budget and return
+     an EMPTY content string (observed live). Callers that don't need
+     thinking (structured JSON, quick factual answers) disable it and get
+     direct, fast output. When thinking IS wanted, omit the param so each
+     model follows its natural default. */
+  if (opts.thinking?.type === "disabled") {
+    body.reasoning = { enabled: false };
+  }
 
   let res: Response;
   try {

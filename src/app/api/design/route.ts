@@ -230,6 +230,11 @@ export async function POST(req: NextRequest) {
         const completion = await createChatCompletion({
           modelChain: DESIGN_MODEL_CHAIN,
           parallel: true, // race the chain — first healthy model wins
+          // Blueprints are pure structured JSON — no thinking needed. On
+          // reasoning-capable models this skips the hidden chain-of-thought
+          // that otherwise eats the max_tokens budget and can return EMPTY
+          // content (observed live at ~27s with 2000-token caps).
+          thinking: { type: "disabled" },
           messages: [
             {
               role: "system",
